@@ -103,7 +103,7 @@ class ProgramTests(unittest.TestCase):
         self.original = make_history(8)
         main.save_history(self.original)
 
-    def run_chat(self, streams, lengths, offline_first=False):
+    def run_chat(self, streams, lengths, offline_first=False, prompts=None):
         # 실제 SDK의 Chat 변환을 사용하되 서버 응답은 제어합니다.
         # 메시지당 500토큰을 가정합니다. 실제 토큰 수는 모델마다 다릅니다.
         client = MagicMock()
@@ -117,7 +117,10 @@ class ProgramTests(unittest.TestCase):
         real_count = context_manager.count_prompt_tokens
         model.get_context_length.side_effect = lengths
         client.__enter__.return_value.llm.list_loaded.return_value = [model]
-        inputs = [f"입력 {i}" for i in range(len(lengths))] + ["exit0"]
+        if prompts is None:
+            prompts = [f"입력 {i}" for i in range(len(lengths))]
+
+        inputs = prompts + ["exit0"]
         clients = [client] * len(lengths)
         if offline_first:
             clients[0] = context_manager.lms.LMStudioClientError("offline")
@@ -152,11 +155,11 @@ class ProgramTests(unittest.TestCase):
             llm.model.assert_called_once_with("test-model")
             model.tokenize.assert_called_once_with("formatted")
             self.assertEqual(instance_id, "test-model-instance")
-            self.assertEqual(limit, 2048)
+            self.assertEqual(limit, 4096)
 
     def test_context_change_and_complete_history(self):
         requests = self.run_chat([SUCCESS, SUCCESS], [8192, 4096])
-        self.assertEqual([r["max_tokens"] for r in requests], [2048, 1024])
+        self.assertEqual([r["max_tokens"] for r in requests], [2064, 1968])
         self.assertEqual(requests[0]["messages"][1:-1], self.original[-10:])
         saved = main.load_history()
         self.assertEqual(requests[1]["messages"][1:-1], saved[-4:-2])
@@ -168,6 +171,81 @@ class ProgramTests(unittest.TestCase):
         broken = [event("부분"), event("잘림", "length"), b"data: [DONE]\n"]
         self.assertEqual(len(self.run_chat(broken, [8192] * 3)), 3)
         self.assertEqual(main.load_history(), self.original)
+
+    def test_dynamic_response_limit(self):
+        config = main.load_settings()
+
+        with patch.object(context_manager.lms, "Client") as client:
+            model = MagicMock()
+            model.identifier = config["model_name"]
+            model.get_context_length.return_value = 8192
+
+            client.return_value.__enter__.return_value.llm.list_loaded.return_value = [model]
+
+            # 입력 토큰 수에 따른 예상 답변 한도
+            for used, expected in [
+                (1000, 4096),
+                (5323, 2741),
+                (6016, 2048)
+            ]:
+                with self.subTest(used=used):
+                    model.tokenize.return_value = range(used)
+
+                    with redirect_stdout(io.StringIO()):
+                        _, _, limit = context_manager.prepare_request(
+                            config, SYSTEM, [], QUESTION
+                        )
+
+                    self.assertEqual(limit, expected)
+
+        # 프로그램 재실행 이후 이어쓰기
+    def test_continue_after_restart(self):
+        cut = event("앞") + event("부분", "length") + b"data: [DONE]\n\n"
+
+        self.run_chat([cut], [8192])
+        saved = main.load_history()
+
+        self.assertTrue(saved[-1]["truncated"])
+        self.assertEqual(saved[-1]["content"], "앞부분")
+
+        requests = self.run_chat(
+            [SUCCESS], [8192], prompts=["more0"]
+        )
+
+        self.assertNotIn("truncated", requests[0]["messages"][-2])
+
+        saved = main.load_history()
+
+        self.assertEqual(len(saved), len(self.original) + 2)
+        self.assertEqual(saved[-1]["content"], "앞부분정상 응답")
+        self.assertNotIn("truncated", saved[-1])
+
+    # 이어쓰기 도중 연결이 끊긴 경우
+    def test_continue_interrupted(self):
+        cut = event("앞부분", "length") + b"data: [DONE]\n\n"
+
+        self.run_chat([cut], [8192])
+        before = main.load_history()
+
+        self.run_chat(
+            [event("미완성")], [8192], prompts=["more0"]
+        )
+
+        self.assertEqual(main.load_history(), before)
+
+    # 이전 답변이 컨텍스트에 들어가지 않는 경우
+    def test_continue_without_room(self):
+        cut = event("앞부분", "length") + b"data: [DONE]\n\n"
+
+        self.run_chat([cut], [8192])
+        before = main.load_history()
+
+        requests = self.run_chat(
+            [], [2048], prompts=["more0"]
+        )
+
+        self.assertEqual(requests, [])
+        self.assertEqual(main.load_history(), before)
 
     def test_reconnect(self):
         requests = self.run_chat([SUCCESS], [8192, 8192], offline_first=True)

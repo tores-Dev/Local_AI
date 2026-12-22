@@ -55,6 +55,16 @@ def main():
         if not user_input:
             continue
 
+        # 이어쓰기 명령어 확인
+        continuing = user_input == "more0"
+
+        if continuing:
+            if not history or history[-1].get("truncated") is not True:
+                print("이어 쓸 답변이 없습니다.")
+                continue
+
+            user_input = "직전 답변이 끊긴 지점부터 반복 없이 이어서 작성하세요."
+
         user_message = {"role": "user", "content": user_input}
 
         # 요청 준비에 실패한 경우 전체 대화를 보내지 않고 다음 입력을 기다립니다.
@@ -70,10 +80,16 @@ def main():
             print(f"[요청 준비 오류] {error}")
             continue
 
+        # 이어쓰기에 필요한 이전 대화가 제외된 경우
+        if continuing and len(messages) < 4:
+            print("이전 답변이 입력 한도를 넘습니다. 필요한 부분을 복사해 질문해 주세요.")
+            continue
         print("\nAI: ", end="", flush=True)
 
         try:
-            answer = ask_ai(messages, settings, instance_id, response_limit)
+            answer, truncated = ask_ai(
+                messages, settings, instance_id, response_limit
+            )
 
         except HTTPError as error:
             print(f"\n[HTTP {error.code}] {error.reason}")
@@ -94,10 +110,27 @@ def main():
             print(f"\n[응답 중단] {error}")
 
         else:
-            # 성공한 대화 한 쌍을 전체 기록에 추가합니다.
-            history.append(user_message)
-            history.append({"role": "assistant", "content": answer})
+            # 이어쓰기인 경우 기존 답변에 추가
+            if continuing:
+                history[-1]["content"] += answer
+
+            # 일반 질문인 경우 새로운 대화 추가
+            else:
+                history.append(user_message)
+                history.append({
+                    "role": "assistant",
+                    "content": answer
+                })
+
             print("\n")
+
+            # 답변 중단 상태 관리
+            if truncated:
+                history[-1]["truncated"] = True
+                print("[길이 제한] 이어 쓰려면 more0을 입력하세요.")
+
+            else:
+                history[-1].pop("truncated", None)
             try:
                 save_history(history)
             except (OSError, ValueError) as error:
@@ -113,4 +146,3 @@ if __name__ == "__main__":
         main()
     except (KeyboardInterrupt, EOFError):
         print("\n프로그램을 종료합니다.")
-

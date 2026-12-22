@@ -14,9 +14,15 @@ def select_recent_messages(system_message, history, user_message, input_limit, c
     total_pairs = len(history) // 2
 
     def make_request(pair_count):
-        # history[-0:]은 전체 리스트이므로 시작 위치를 직접 계산합니다.
         start = len(history) - 2 * pair_count
-        return [system_message, *history[start:], user_message]
+
+        # AI에게 필요한 정보만 추출
+        recent = [
+            {"role": item["role"], "content": item["content"]}
+            for item in history[start:]
+        ]
+
+        return [system_message, *recent, user_message]
 
     # 시스템 프롬프트와 현재 질문은 항상 포함합니다.
     selected = make_request(0)
@@ -72,10 +78,12 @@ def prepare_request(settings, system_message, history, user_message):
         if type(context_length) is not int or context_length <= 0:
             raise ValueError("모델의 컨텍스트 길이를 확인하지 못했습니다.")
 
-        # v0.8의 기본 정책. 답변에 전체의 1/4(최대 2,048), 추가 여유 128토큰.
-        response_limit = min(2048, context_length // 4)
-        input_limit = context_length - response_limit - 128
-        if input_limit <= 0 or response_limit <= 0:
+        # 최근 대화를 선택하기 전에 답변 공간을 확보합니다.
+        safety_margin = 128
+        reserved_tokens = min(2048, context_length // 4)
+        input_limit = context_length - reserved_tokens - safety_margin
+
+        if input_limit <= 0 or reserved_tokens <= 0:
             raise ValueError("컨텍스트가 너무 작습니다. 모델 로딩 설정을 확인해 주세요.")
 
         def count_tokens(messages):
@@ -84,6 +92,11 @@ def prepare_request(settings, system_message, history, user_message):
         messages, used = select_recent_messages(
             system_message, history, user_message, input_limit, count_tokens
         )
+
+        # 입력에 쓰지 않은 공간까지 답변에 배정합니다.
+        available_tokens = context_length - used - safety_margin
+        response_limit = min(4096, available_tokens)
+
         # 모델 키와 실행 중인 인스턴스의 ID가 다를 수 있습니다.
         instance_id = model.identifier
 

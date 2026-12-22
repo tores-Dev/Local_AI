@@ -23,6 +23,7 @@ def ask_ai(messages, settings, instance_id, response_limit):
     )
 
     answer_parts = []
+    truncated = False
 
     with urllib.request.urlopen(
         request,
@@ -39,7 +40,7 @@ def ask_ai(messages, settings, instance_id, response_limit):
                 answer = "".join(answer_parts)
                 if not answer.strip():
                     raise RuntimeError("빈 답변을 받았습니다.")
-                return answer
+                return answer, truncated
 
             chunk = json.loads(data)
             if "error" in chunk:
@@ -48,10 +49,11 @@ def ask_ai(messages, settings, instance_id, response_limit):
                 continue
 
             choice = chunk["choices"][0]
+            # 토큰 제한으로 답변이 중단된 경우
             if choice.get("finish_reason") == "length":
-                raise RuntimeError("토큰 제한으로 답변이 중단됐습니다.")
+                truncated = True
 
-            content = choice["delta"].get("content")
+            content = (choice.get("delta") or {}).get("content")
             if content:
                 print(content, end="", flush=True)
                 answer_parts.append(content)
