@@ -1,0 +1,23 @@
+# Python cache
+__pycache__/
+*.pyc
+
+# Virtual environment
+.venv/
+venv/
+
+# Environment variables
+.env
+
+# VS Code settings
+.vscode/
+
+# AI conversation history
+conversation_history/
+chat_history.json
+
+# Log files
+*.log
+
+# Local AI model files
+*.gguf
