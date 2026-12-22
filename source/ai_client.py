@@ -1,0 +1,59 @@
+import json
+import urllib.request
+
+
+## AI 응답 요청 함수
+def ask_ai(messages, settings, instance_id, response_limit):
+    port = settings["server_port"]
+    server_url = f"http://127.0.0.1:{port}/v1/chat/completions"
+    request_data = {
+        "model": instance_id,
+        "max_tokens": response_limit,
+        "messages": messages,
+        "temperature": settings["temperature"],
+        "stream": True
+    }
+
+    json_data = json.dumps(request_data).encode("utf-8")
+    request = urllib.request.Request(
+        server_url,
+        data=json_data,
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+
+    answer_parts = []
+
+    with urllib.request.urlopen(
+        request,
+        timeout=settings["timeout_seconds"]
+    ) as response:
+        for raw_line in response:
+            line = raw_line.decode("utf-8").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line.removeprefix("data:").strip()
+
+            # 정상적으로 끝난 답변만 반환합니다.
+            if data == "[DONE]":
+                answer = "".join(answer_parts)
+                if not answer.strip():
+                    raise RuntimeError("빈 답변을 받았습니다.")
+                return answer
+
+            chunk = json.loads(data)
+            if "error" in chunk:
+                raise RuntimeError(chunk["error"])
+            if not chunk.get("choices"):
+                continue
+
+            choice = chunk["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise RuntimeError("토큰 제한으로 답변이 중단됐습니다.")
+
+            content = choice["delta"].get("content")
+            if content:
+                print(content, end="", flush=True)
+                answer_parts.append(content)
+
+    raise RuntimeError("답변을 받던 중 연결이 끊겼습니다.")

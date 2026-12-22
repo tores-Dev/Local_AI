@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 from urllib.error import URLError
 
 import main
+from source import context_manager, project_paths
 
 
 SYSTEM = {"role": "system", "content": "한국어로 답하세요."}
@@ -38,7 +39,7 @@ class WindowTests(unittest.TestCase):
         for pairs in range(34):
             history = make_history(pairs)
             for limit in range(2, 2 * pairs + 5):
-                messages, used = main.select_recent_messages(
+                messages, used = context_manager.select_recent_messages(
                     SYSTEM, history, QUESTION, limit, len
                 )
                 keep = min(pairs, (limit - 2) // 2)
@@ -49,7 +50,7 @@ class WindowTests(unittest.TestCase):
 
     def test_current_question_too_long(self):
         with self.assertRaises(ValueError):
-            main.select_recent_messages(SYSTEM, [], QUESTION, 1, len)
+            context_manager.select_recent_messages(SYSTEM, [], QUESTION, 1, len)
 
     def test_do_not_skip_a_large_recent_pair(self):
         history = make_history(4)
@@ -58,7 +59,7 @@ class WindowTests(unittest.TestCase):
         def count(messages):
             return sum(len(m["content"]) for m in messages)
 
-        messages, _ = main.select_recent_messages(
+        messages, _ = context_manager.select_recent_messages(
             SYSTEM, history, QUESTION, 100, count
         )
         self.assertEqual(messages, [SYSTEM, QUESTION])
@@ -70,7 +71,7 @@ class WindowTests(unittest.TestCase):
             counts.append(len(messages))
             return len(messages)
 
-        messages, _ = main.select_recent_messages(
+        messages, _ = context_manager.select_recent_messages(
             SYSTEM, make_history(10000), QUESTION, 14, count
         )
         self.assertEqual(len(messages), 14)
@@ -91,8 +92,12 @@ class ProgramTests(unittest.TestCase):
         )
         prompt = root / "test_prompt.txt"
         prompt.write_text(SYSTEM["content"], encoding="utf-8")
-        paths = patch.multiple(main, BASE_DIRECTORY=root, PROMPT_PATH=prompt,
-                               HISTORY_PATH=root / "test_history.json")
+        paths = patch.multiple(
+            project_paths,
+            BASE_DIRECTORY=root,
+            PROMPT_PATH=prompt,
+            HISTORY_PATH=root / "test_history.json"
+        )
         paths.start()
         self.addCleanup(paths.stop)
         self.original = make_history(8)
@@ -102,26 +107,26 @@ class ProgramTests(unittest.TestCase):
         # 실제 SDK의 Chat 변환을 사용하되 서버 응답은 제어합니다.
         # 메시지당 500토큰을 가정합니다. 실제 토큰 수는 모델마다 다릅니다.
         client = MagicMock()
-        model = MagicMock(spec=main.lms.LLM)
+        model = MagicMock(spec=context_manager.lms.LLM)
         model.identifier = "test-model"
         def fake_count(model, messages):
             model.apply_prompt_template.return_value = "a" * len(messages)
             model.tokenize.side_effect = lambda text: range(500 * len(text))
             return real_count(model, messages)
 
-        real_count = main.count_prompt_tokens
+        real_count = context_manager.count_prompt_tokens
         model.get_context_length.side_effect = lengths
         client.__enter__.return_value.llm.list_loaded.return_value = [model]
         inputs = [f"입력 {i}" for i in range(len(lengths))] + ["exit0"]
         clients = [client] * len(lengths)
         if offline_first:
-            clients[0] = main.lms.LMStudioClientError("offline")
+            clients[0] = context_manager.lms.LMStudioClientError("offline")
         replies = [URLError("offline")] + [io.BytesIO(s) for s in streams]
         output = io.StringIO()
 
         with (
-            patch.object(main, "count_prompt_tokens", fake_count),
-            patch.object(main.lms, "Client", side_effect=clients) as sdk,
+            patch.object(context_manager, "count_prompt_tokens", fake_count),
+            patch.object(context_manager.lms, "Client", side_effect=clients) as sdk,
             patch("urllib.request.urlopen", side_effect=replies) as http,
             patch("builtins.input", side_effect=inputs),
             redirect_stdout(output),
@@ -134,7 +139,7 @@ class ProgramTests(unittest.TestCase):
 
     def test_load_requested_model_and_use_instance_id(self):
         config = main.load_settings()
-        with patch.object(main.lms, "Client") as client:
+        with patch.object(context_manager.lms, "Client") as client:
             llm = client.return_value.__enter__.return_value.llm
             llm.list_loaded.return_value = []
             model = llm.model.return_value
@@ -143,7 +148,7 @@ class ProgramTests(unittest.TestCase):
             model.apply_prompt_template.return_value = "formatted"
             model.tokenize.return_value = [1, 2, 3]
             with redirect_stdout(io.StringIO()):
-                _, instance_id, limit = main.prepare_request(config, SYSTEM, [], QUESTION)
+                _, instance_id, limit = context_manager.prepare_request(config, SYSTEM, [], QUESTION)
             llm.model.assert_called_once_with("test-model")
             model.tokenize.assert_called_once_with("formatted")
             self.assertEqual(instance_id, "test-model-instance")
@@ -174,9 +179,9 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(main.load_history(), self.original)
 
     def test_corrupt_file_protected(self):
-        main.HISTORY_PATH.write_text("[", encoding="utf-8")
+        project_paths.HISTORY_PATH.write_text("[", encoding="utf-8")
         self.assertEqual(self.run_chat([], []), [])
-        self.assertEqual(main.HISTORY_PATH.read_text(encoding="utf-8"), "[")
+        self.assertEqual(project_paths.HISTORY_PATH.read_text(encoding="utf-8"), "[")
 
 
 if __name__ == "__main__":
