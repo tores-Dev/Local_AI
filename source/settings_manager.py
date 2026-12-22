@@ -4,6 +4,7 @@ from . import project_paths
 
 ## 설정 파일 불러오기
 def load_settings():
+    """기본 설정에 사용자 설정을 덮어쓴 뒤 항목별 범위를 확인합니다."""
     folder = project_paths.BASE_DIRECTORY / "configuration"
     default_path = folder / "default_settings.json"
     user_path = folder / "user_settings.json"
@@ -61,6 +62,7 @@ def load_settings():
 
 ## 시스템 프롬프트 불러오기
 def load_system_prompt():
+    """시스템 프롬프트가 비었거나 읽을 수 없으면 기본 지침을 반환합니다."""
     try:
         prompt = project_paths.PROMPT_PATH.read_text(encoding="utf-8").strip()
 

@@ -1,4 +1,4 @@
-"""Local_AI v0.8 회귀 테스트. 실제 서버와 개인 대화 기록을 사용하지 않습니다."""
+"""Local_AI 회귀 테스트. 실제 서버와 개인 대화 기록을 사용하지 않습니다."""
 
 import io
 import json
@@ -109,6 +109,7 @@ class ProgramTests(unittest.TestCase):
         client = MagicMock()
         model = MagicMock(spec=context_manager.lms.LLM)
         model.identifier = "test-model"
+
         def fake_count(model, messages):
             model.apply_prompt_template.return_value = "a" * len(messages)
             model.tokenize.side_effect = lambda text: range(500 * len(text))
@@ -198,7 +199,7 @@ class ProgramTests(unittest.TestCase):
 
                     self.assertEqual(limit, expected)
 
-        # 프로그램 재실행 이후 이어쓰기
+    # 프로그램 재실행 이후 이어쓰기
     def test_continue_after_restart(self):
         cut = event("앞") + event("부분", "length") + b"data: [DONE]\n\n"
 
@@ -219,6 +220,24 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(len(saved), len(self.original) + 2)
         self.assertEqual(saved[-1]["content"], "앞부분정상 응답")
         self.assertNotIn("truncated", saved[-1])
+
+    def test_repeated_continuation_keeps_history(self):
+        cut = event("첫 문장", "length") + b"data: [DONE]\n\n"
+        self.run_chat([cut], [8192])
+        before = main.load_history()
+        self.assertTrue(before[-1]["truncated"])
+
+        for reason in ("stop", "length"):
+            with self.subTest(reason=reason):
+                repeated = event("  첫 문장\n", reason) + b"data: [DONE]\n\n"
+                requests = self.run_chat([repeated], [8192], prompts=["more0"])
+                self.assertEqual(len(requests), 1)
+                self.assertEqual(main.load_history(), before)
+
+        self.run_chat([SUCCESS], [8192], prompts=["more0"])
+        last = main.load_history()[-1]
+        self.assertEqual(last["content"], "첫 문장정상 응답")
+        self.assertNotIn("truncated", last)
 
     # 이어쓰기 도중 연결이 끊긴 경우
     def test_continue_interrupted(self):

@@ -4,6 +4,7 @@ import urllib.request
 
 ## 현재 로딩된 AI 모델의 컨텍스트 길이 조회
 def get_context_length(settings):
+    """설정한 ID와 일치하는 실행 인스턴스의 컨텍스트 길이를 찾고 없으면 None을 반환합니다."""
     port = settings["server_port"]
     url = f"http://127.0.0.1:{port}/api/v1/models"
 

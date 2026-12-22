@@ -3,6 +3,7 @@ import lmstudio as lms
 
 ## 모델의 대화 형식을 적용한 뒤 토큰 수 계산
 def count_prompt_tokens(model, messages):
+    """대화 템플릿을 적용한 입력의 토큰 수를 반환합니다."""
     chat = lms.Chat.from_history({"messages": messages})
     formatted = model.apply_prompt_template(chat)
     return len(model.tokenize(formatted))
@@ -63,6 +64,7 @@ def select_recent_messages(system_message, history, user_message, input_limit, c
 
 ## 매 질문마다 현재 모델과 컨텍스트 길이를 다시 확인
 def prepare_request(settings, system_message, history, user_message):
+    """현재 모델의 한도에 맞춰 전송할 메시지, 인스턴스 ID, 출력 상한을 정합니다."""
     host = f"127.0.0.1:{settings['server_port']}"
     model_name = settings["model_name"]
 

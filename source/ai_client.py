@@ -4,6 +4,7 @@ import urllib.request
 
 ## AI 응답 요청 함수
 def ask_ai(messages, settings, instance_id, response_limit):
+    """답변을 실시간으로 표시하고 본문과 길이 제한 여부를 함께 반환합니다."""
     port = settings["server_port"]
     server_url = f"http://127.0.0.1:{port}/v1/chat/completions"
     request_data = {
@@ -35,7 +36,7 @@ def ask_ai(messages, settings, instance_id, response_limit):
                 continue
             data = line.removeprefix("data:").strip()
 
-            # 정상적으로 끝난 답변만 반환합니다.
+            # 종료 신호를 받은 경우에만 답변을 반환합니다.
             if data == "[DONE]":
                 answer = "".join(answer_parts)
                 if not answer.strip():

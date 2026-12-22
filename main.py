@@ -15,6 +15,8 @@ from source.history_manager import load_history, save_history
 
 ## 메인 프로그램
 def main():
+    """질문과 명령을 처리하고 완료되거나 길이 제한에 도달한 답변을 저장합니다."""
+    
     try:
         settings = load_settings()
     except (OSError, ValueError) as error:
@@ -112,6 +114,11 @@ def main():
         else:
             # 이어쓰기인 경우 기존 답변에 추가
             if continuing:
+                if answer.strip() == history[-1]["content"].strip():
+                    print("\n[이어쓰기] 직전 답변과 같아서 저장하지 않았습니다.")
+                    print("more0으로 다시 시도하거나 새로운 질문을 입력하세요.")
+                    continue
+
                 history[-1]["content"] += answer
 
             # 일반 질문인 경우 새로운 대화 추가
