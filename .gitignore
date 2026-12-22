@@ -21,3 +21,6 @@ chat_history.json
 
 # Local AI model files
 *.gguf
+
+# Personal Preferences
+/configuration/user_settings.json
