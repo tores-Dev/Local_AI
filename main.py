@@ -68,7 +68,7 @@ def main():
             continue
 
         # 새 방의 대화 목록은 비어 있을 수 있으므로 None과 구분합니다.
-        selected = handle_room_command(user_input, database, history)
+        selected = handle_room_command(user_input, database, history, settings)
         if selected is not None:
             history = selected
             continue

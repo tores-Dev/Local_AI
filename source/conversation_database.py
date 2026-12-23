@@ -103,6 +103,14 @@ class ConversationDatabase:
             last_turn = turn
         return history, last_turn
 
+    def room_turns(self):
+        """의미 검색에 사용할 현재 방의 문답을 최신순으로 읽습니다."""
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("""
+                SELECT id, question, answer FROM turns
+                WHERE room_id = ? ORDER BY id DESC
+            """, (self.room_id,)).fetchall()
+
     def list_rooms(self):
         with closing(sqlite3.connect(self.path)) as db:
             return db.execute("""
@@ -126,6 +134,24 @@ class ConversationDatabase:
         self.room_id, self.room_title = room
         self._last_turn = last_turn
         return history
+
+    def search_turns(self, keyword):
+        """현재 방에서 검색어가 있는 최근 문답을 최대 3쌍 찾습니다."""
+        keyword = keyword.strip()
+
+        if not keyword:
+            raise ValueError("사용법: search0 검색어")
+
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("""
+                SELECT id, question, answer
+                FROM turns
+                WHERE room_id = ?
+                  AND (instr(lower(question), lower(?)) > 0
+                       OR instr(lower(answer), lower(?)) > 0)
+                ORDER BY id DESC
+                LIMIT 3
+            """, (self.room_id, keyword, keyword)).fetchall()
 
     def rename_room(self, title):
         title = validate_title(title)
