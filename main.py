@@ -15,6 +15,7 @@ from source.ai_client import ask_ai
 from source.context_manager import prepare_request
 from source.settings_manager import load_settings, load_system_prompt
 from source.migrate_history import import_on_startup
+from source.room_commands import handle_room_command, room_label
 
 
 ## 메인 프로그램
@@ -55,6 +56,7 @@ def main():
         return
 
     system_message = {"role": "system", "content": load_system_prompt()}
+    print(f"{room_label(database)} | 명령어 보기 help0")
     print(f"이전 대화 {len(history) // 2}쌍을 불러왔습니다.")
 
     while True:
@@ -63,6 +65,12 @@ def main():
             break
 
         if not user_input:
+            continue
+
+        # 새 방의 대화 목록은 비어 있을 수 있으므로 None과 구분합니다.
+        selected = handle_room_command(user_input, database, history)
+        if selected is not None:
+            history = selected
             continue
 
         # 이어쓰기 명령어 확인

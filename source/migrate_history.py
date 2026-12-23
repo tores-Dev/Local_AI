@@ -4,11 +4,10 @@ import hashlib
 import json
 import sqlite3
 from contextlib import closing
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 from . import project_paths
 from .conversation_database import ConversationDatabase
+from .database_backup import backup_database
 from .history_manager import load_history
 
 
@@ -39,23 +38,6 @@ def check_database(connection, fingerprint):
             raise ValueError("이미 이전한 DB입니다. JSON이 바뀌어 자동 병합을 중단했습니다.")
         return count, first_id, True
     return count, first_id, False
-
-
-def backup_database(path):
-    """쓰기 잠금을 확보한 동안 다른 읽기 연결에서 기존 DB를 백업합니다."""
-    with NamedTemporaryFile(dir=path.parent, prefix="before_import_", suffix=".sqlite3",
-                            delete=False) as file:
-        backup = Path(file.name)
-    try:
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as source:
-            with closing(sqlite3.connect(backup)) as target:
-                source.backup(target)
-                if target.execute("PRAGMA integrity_check").fetchone() != ("ok",):
-                    raise ValueError("백업 파일을 확인할 수 없습니다.")
-    except BaseException:
-        backup.unlink(missing_ok=True)
-        raise
-    return backup
 
 
 def import_on_startup():
