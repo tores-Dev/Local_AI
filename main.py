@@ -1,16 +1,20 @@
 ## ======== ##
 ## Local AI ##
 ## ======== ##
+import argparse
+import sqlite3
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 
 import lmstudio as lms
 
+from source import project_paths
+from source.conversation_database import ConversationDatabase
 from source.model_manager import get_context_length
 from source.ai_client import ask_ai
 from source.context_manager import prepare_request
 from source.settings_manager import load_settings, load_system_prompt
-from source.history_manager import load_history, save_history
+from source.migrate_history import import_on_startup
 
 
 ## 메인 프로그램
@@ -40,8 +44,12 @@ def main():
         print(f"[모델 정보 오류] {error}")
 
     try:
-        history = load_history()
-    except (OSError, ValueError) as error:
+        import_on_startup()
+        path = project_paths.HISTORY_PATH.with_suffix(".sqlite3")
+        database = ConversationDatabase(path)
+        history = database.load_history()
+        print(f"[대화 기록] SQLite · {path.name}")
+    except (OSError, ValueError, sqlite3.Error, OverflowError) as error:
         print(f"[불러오기 오류] {error}")
         print("기존 기록을 보호하기 위해 종료합니다.")
         return
@@ -87,6 +95,9 @@ def main():
             print("이전 답변이 입력 한도를 넘습니다. 필요한 부분을 복사해 질문해 주세요.")
             continue
         print("\nAI: ", end="", flush=True)
+
+        # SQLite 저장 실패 시 변경 직전의 대화로 되돌리기 위한 사본입니다.
+        previous_reply = history[-1].copy() if continuing else None
 
         try:
             answer, truncated = ask_ai(
@@ -139,10 +150,16 @@ def main():
             else:
                 history[-1].pop("truncated", None)
             try:
-                save_history(history)
-            except (OSError, ValueError) as error:
+                database.save_turn(
+                    user_input, answer, truncated, continuing=continuing
+                )
+            except (OSError, ValueError, sqlite3.Error) as error:
                 print(f"[저장 오류] {error}")
-                print("현재 대화는 메모리에만 남아 있습니다.")
+                if continuing:
+                    history[-1] = previous_reply
+                else:
+                    del history[-2:]
+                print("이번 답변은 기록에 추가되지 않았습니다.")
             continue
         print("이번 대화는 저장하지 않았습니다. 다시 입력해 주세요.\n")
 
@@ -150,6 +167,8 @@ def main():
 ## 프로그램 실행
 if __name__ == "__main__":
     try:
+        parser = argparse.ArgumentParser(description="Local_AI 코딩 도우미")
+        parser.parse_args()
         main()
     except (KeyboardInterrupt, EOFError):
         print("\n프로그램을 종료합니다.")

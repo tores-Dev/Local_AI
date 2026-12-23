@@ -101,7 +101,8 @@ class ProgramTests(unittest.TestCase):
         paths.start()
         self.addCleanup(paths.stop)
         self.original = make_history(8)
-        main.save_history(self.original)
+        project_paths.HISTORY_PATH.write_text(json.dumps(self.original), encoding="utf-8")
+        self.database = main.ConversationDatabase(project_paths.HISTORY_PATH.with_suffix(".sqlite3"))
 
     def run_chat(self, streams, lengths, offline_first=False, prompts=None):
         # 실제 SDK의 Chat 변환을 사용하되 서버 응답은 제어합니다.
@@ -162,7 +163,7 @@ class ProgramTests(unittest.TestCase):
         requests = self.run_chat([SUCCESS, SUCCESS], [8192, 4096])
         self.assertEqual([r["max_tokens"] for r in requests], [2064, 1968])
         self.assertEqual(requests[0]["messages"][1:-1], self.original[-10:])
-        saved = main.load_history()
+        saved = self.database.load_history()
         self.assertEqual(requests[1]["messages"][1:-1], saved[-4:-2])
         self.assertEqual(saved[:16], self.original)
         self.assertEqual(len(saved), 20)
@@ -171,7 +172,7 @@ class ProgramTests(unittest.TestCase):
     def test_failed_streams_are_not_saved(self):
         broken = [event("부분"), event("잘림", "length"), b"data: [DONE]\n"]
         self.assertEqual(len(self.run_chat(broken, [8192] * 3)), 3)
-        self.assertEqual(main.load_history(), self.original)
+        self.assertEqual(self.database.load_history(), self.original)
 
     def test_dynamic_response_limit(self):
         config = main.load_settings()
@@ -204,7 +205,7 @@ class ProgramTests(unittest.TestCase):
         cut = event("앞") + event("부분", "length") + b"data: [DONE]\n\n"
 
         self.run_chat([cut], [8192])
-        saved = main.load_history()
+        saved = self.database.load_history()
 
         self.assertTrue(saved[-1]["truncated"])
         self.assertEqual(saved[-1]["content"], "앞부분")
@@ -215,7 +216,7 @@ class ProgramTests(unittest.TestCase):
 
         self.assertNotIn("truncated", requests[0]["messages"][-2])
 
-        saved = main.load_history()
+        saved = self.database.load_history()
 
         self.assertEqual(len(saved), len(self.original) + 2)
         self.assertEqual(saved[-1]["content"], "앞부분정상 응답")
@@ -224,7 +225,7 @@ class ProgramTests(unittest.TestCase):
     def test_repeated_continuation_keeps_history(self):
         cut = event("첫 문장", "length") + b"data: [DONE]\n\n"
         self.run_chat([cut], [8192])
-        before = main.load_history()
+        before = self.database.load_history()
         self.assertTrue(before[-1]["truncated"])
 
         for reason in ("stop", "length"):
@@ -232,10 +233,10 @@ class ProgramTests(unittest.TestCase):
                 repeated = event("  첫 문장\n", reason) + b"data: [DONE]\n\n"
                 requests = self.run_chat([repeated], [8192], prompts=["more0"])
                 self.assertEqual(len(requests), 1)
-                self.assertEqual(main.load_history(), before)
+                self.assertEqual(self.database.load_history(), before)
 
         self.run_chat([SUCCESS], [8192], prompts=["more0"])
-        last = main.load_history()[-1]
+        last = self.database.load_history()[-1]
         self.assertEqual(last["content"], "첫 문장정상 응답")
         self.assertNotIn("truncated", last)
 
@@ -244,36 +245,36 @@ class ProgramTests(unittest.TestCase):
         cut = event("앞부분", "length") + b"data: [DONE]\n\n"
 
         self.run_chat([cut], [8192])
-        before = main.load_history()
+        before = self.database.load_history()
 
         self.run_chat(
             [event("미완성")], [8192], prompts=["more0"]
         )
 
-        self.assertEqual(main.load_history(), before)
+        self.assertEqual(self.database.load_history(), before)
 
     # 이전 답변이 컨텍스트에 들어가지 않는 경우
     def test_continue_without_room(self):
         cut = event("앞부분", "length") + b"data: [DONE]\n\n"
 
         self.run_chat([cut], [8192])
-        before = main.load_history()
+        before = self.database.load_history()
 
         requests = self.run_chat(
             [], [2048], prompts=["more0"]
         )
 
         self.assertEqual(requests, [])
-        self.assertEqual(main.load_history(), before)
+        self.assertEqual(self.database.load_history(), before)
 
     def test_reconnect(self):
         requests = self.run_chat([SUCCESS], [8192, 8192], offline_first=True)
         self.assertEqual(len(requests), 1)
-        self.assertEqual(main.load_history()[-2]["content"], "입력 1")
+        self.assertEqual(self.database.load_history()[-2]["content"], "입력 1")
 
     def test_oversized_input_no_post(self):
         self.assertEqual(self.run_chat([], [1024]), [])
-        self.assertEqual(main.load_history(), self.original)
+        self.assertEqual(self.database.load_history(), self.original)
 
     def test_corrupt_file_protected(self):
         project_paths.HISTORY_PATH.write_text("[", encoding="utf-8")

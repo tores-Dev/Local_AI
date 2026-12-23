@@ -68,7 +68,7 @@ python -m venv .venv
 
 ## 대화가 길어지면
 
-- **저장** — 질문과 답변을 한 쌍으로 묶어 `conversation_history/chat_history.json`에 저장합니다. 임시 파일에 먼저 기록한 뒤 기존 파일을 교체합니다. 재실행하면 같은 기록을 불러옵니다.
+- **저장** — `python main.py`로 실행하면 `conversation_history/chat_history.sqlite3`에 대화를 저장합니다. 기존 JSON 기록은 첫 실행 시 한 번 가져옵니다. [이전과 백업 안내](docs/migration.md)
 - **입력 선택** — 매 질문마다 모델의 컨텍스트 길이를 확인합니다. 시스템 프롬프트와 현재 질문을 유지한 채, 모델의 대화 템플릿과 토크나이저를 이용해 포함할 수 있는 최근 대화 쌍을 계산합니다. 지수 탐색으로 범위를 좁힌 뒤 이진 탐색으로 경계를 찾습니다.
 - **답변 한도** — 입력을 고를 때 컨텍스트의 25%(최대 2,048토큰)를 답변용으로 확보하고 128토큰을 더 비워 둡니다. 실제 답변 상한은 전체 길이에서 입력량과 128을 뺀 값이며 최대 4,096토큰입니다.
 - **이어쓰기** — 서버가 길이 제한과 정상 스트림 종료를 알리면 부분 답변에 중단 상태를 표시합니다. 마지막 답변에 이 표시가 남아 있으면 재실행 후에도 `more0`을 사용할 수 있습니다. 연결이 끊겨 스트림이 끝나지 않으면 그 요청의 미완성 출력은 저장하지 않습니다.
@@ -76,7 +76,7 @@ python -m venv .venv
 ## 테스트
 
 ```powershell
-.\.venv\Scripts\python.exe -m unittest -v test_context
+.\.venv\Scripts\python.exe -m unittest -v test_context test_database test_migration
 ```
 
 자동 테스트는 임시 폴더와 모의 서버 응답을 사용합니다. LM Studio를 켜지 않아도 토큰 한도, 대화 선택, 재연결, 이어쓰기, 손상된 기록 보호 등을 검사할 수 있습니다. 실제 서버 연결은 프로그램을 실행해 간단한 질문을 보내 확인하세요.
@@ -88,7 +88,9 @@ python -m venv .venv
 | [main.py](main.py) | 터미널 입력, 명령어, 대화 흐름과 오류 처리 |
 | [source/context_manager.py](source/context_manager.py) | 토큰 계산, 대화 선택, 답변 한도 계산 |
 | [source/ai_client.py](source/ai_client.py) | 답변 요청 및 스트리밍 처리 |
-| [source/history_manager.py](source/history_manager.py) | 대화 기록 검증, 읽기와 저장 |
+| [source/conversation_database.py](source/conversation_database.py) | SQLite 대화 저장과 복원, 이어쓰기 |
+| [source/history_manager.py](source/history_manager.py) | 이전 버전의 JSON 기록 읽기와 검증 |
+| [source/migrate_history.py](source/migrate_history.py) | JSON 기록 이전과 백업 |
 | [source/model_manager.py](source/model_manager.py) | 시작 시 모델 로딩 상태 조회 |
 | [source/settings_manager.py](source/settings_manager.py) | 환경 설정과 시스템 프롬프트 로딩 |
 | [source/project_paths.py](source/project_paths.py) | 프로젝트 루트와 파일 경로 관리 |
@@ -96,11 +98,11 @@ python -m venv .venv
 
 ## 사용 시 유의사항
 
-- 대화는 하나의 JSON 파일에 **평문**으로 저장됩니다. 비밀번호, API 키, 민감한 소스 코드는 입력하지 마세요. 같은 폴더의 프로그램을 동시에 여러 개 실행하면 나중에 저장한 기록이 앞선 기록을 덮어쓸 수 있습니다.
+- 대화 DB와 백업에는 **평문**이 저장됩니다. 비밀번호, API 키, 민감한 소스 코드는 입력하지 마세요. 같은 기록을 여러 창에서 동시에 편집하지 마세요.
 - 모델에 전달되는 대화량은 제한되지만 기록 파일은 계속 커집니다. 이전 대화가 입력에서 빠지면 모델이 그 내용을 기억하지 못할 수 있습니다.
 - 이어쓰기는 모델에 후속 생성을 요청하는 방식이라 문장이 반복될 수 있습니다. 직전 질문과 답변을 함께 보낼 공간이 부족하면 이어쓰기를 중단합니다.
 - 모델이 생성한 설명과 코드는 실행 전에 검토하세요. 이 프로그램은 답변에 포함된 코드를 자동으로 실행하지 않습니다.
 
 ## 개발 계획
 
-**v1.0** 터미널 채팅과 대화 관리 → **v2.0** SQLite 및 RAG 기반 과거 대화 검색 → **v3.0** 데스크탑 GUI와 실행 파일 배포
+**v1.0** 터미널 채팅과 대화 관리 → **v1.2** SQLite 대화 저장 → **v2.0** RAG 기반 과거 대화 검색 → **v3.0** 데스크탑 GUI와 실행 파일 배포

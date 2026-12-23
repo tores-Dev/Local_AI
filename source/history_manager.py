@@ -27,14 +27,3 @@ def load_history():
             raise ValueError("메시지 내용이 올바르지 않습니다.")
 
     return history
-
-
-## 대화 기록 저장하기
-def save_history(history):
-    """전체 기록을 임시 파일에 쓴 뒤 기존 파일을 교체합니다."""
-    project_paths.HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = project_paths.HISTORY_PATH.with_suffix(".tmp")
-
-    text = json.dumps(history, ensure_ascii=False, indent=2)
-    temporary_path.write_text(text, encoding="utf-8")
-    temporary_path.replace(project_paths.HISTORY_PATH)
