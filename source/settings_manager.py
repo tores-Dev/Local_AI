@@ -1,9 +1,11 @@
 import json
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from . import project_paths
 
 
 ## 설정 파일 불러오기
-def load_settings():
+def _read_settings():
     """기본 설정에 사용자 설정을 덮어쓴 뒤 항목별 범위를 확인합니다."""
     folder = project_paths.BASE_DIRECTORY / "configuration"
     default_path = folder / "default_settings.json"
@@ -39,6 +41,31 @@ def load_settings():
     # 기본 설정에 개인 설정 적용
     settings.update(user_settings)
 
+    return validate_settings(settings), user_settings, user_path
+
+
+def load_settings():
+    return _read_settings()[0]
+
+
+def save_preferences(changes):
+    """기본값 파일을 유지하고 변경된 개인 설정만 원자적으로 교체합니다."""
+    settings, personal, path = _read_settings()
+    if changes.keys() - settings.keys():
+        raise ValueError("알 수 없는 설정입니다.")
+    updated = validate_settings(settings | changes)
+    personal.update({k: v for k, v in changes.items() if v != settings[k]})
+    with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+        temp = Path(temporary.name)
+    try:
+        temp.write_text(json.dumps(personal, ensure_ascii=False, indent=4), encoding="utf-8")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+    return updated
+
+
+def validate_settings(settings):
     # 설정값 유효성 검사
     port = settings.get("server_port")
     model = settings.get("model_name")

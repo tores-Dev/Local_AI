@@ -75,6 +75,9 @@ class ConversationDatabase:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._transaction(setup=True) as db:
             self._prepare_tables(db)
+            db.execute("""CREATE TABLE IF NOT EXISTS hidden_rooms (
+                room_id INTEGER PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE
+            )""")
             room = db.execute("SELECT id, title FROM rooms WHERE active = 1").fetchone()
             if room is None:
                 raise ValueError("마지막 대화방을 찾을 수 없습니다.")
@@ -111,13 +114,14 @@ class ConversationDatabase:
                 WHERE room_id = ? ORDER BY id DESC
             """, (self.room_id,)).fetchall()
 
-    def list_rooms(self):
+    def list_rooms(self, *, hidden=False):
         with closing(sqlite3.connect(self.path)) as db:
             return db.execute("""
                 SELECT rooms.id, rooms.title, COUNT(turns.id)
                 FROM rooms LEFT JOIN turns ON turns.room_id = rooms.id
+                WHERE (rooms.id IN (SELECT room_id FROM hidden_rooms)) = ?
                 GROUP BY rooms.id ORDER BY rooms.id
-            """).fetchall()
+            """, (int(hidden),)).fetchall()
 
     def open_room(self, room_id=None, *, new_title=None):
         """방을 만들거나 선택합니다. 실패하면 화면과 DB 모두 원래 방을 유지합니다."""
@@ -129,6 +133,7 @@ class ConversationDatabase:
             if room is None:
                 raise ValueError("대화방이 없습니다. list0으로 번호를 확인하세요.")
             history, last_turn = self._read_room(db, room[0])
+            db.execute("DELETE FROM hidden_rooms WHERE room_id = ?", (room[0],))
             db.execute("UPDATE rooms SET active = 0 WHERE active = 1")
             db.execute("UPDATE rooms SET active = 1 WHERE id = ?", (room[0],))
         self.room_id, self.room_title = room
@@ -152,6 +157,41 @@ class ConversationDatabase:
                 ORDER BY id DESC
                 LIMIT 3
             """, (self.room_id, keyword, keyword)).fetchall()
+
+    def remove_current_room(self, *, delete_history=False):
+        """기본은 숨기기입니다. 다음 방 선택과 삭제를 한 트랜잭션으로 묶습니다."""
+        if type(delete_history) is not bool:
+            raise ValueError("삭제 여부는 True 또는 False여야 합니다.")
+        old = self.room_id
+        cache = self.path.with_name(self.path.stem + "_embeddings.sqlite3")
+        with self._transaction() as db:
+            current = db.execute("SELECT id, title FROM rooms WHERE active=1").fetchone()
+            if current != (old, self.room_title) or self._read_room(db, old)[1] != self._last_turn:
+                raise ValueError("다른 창에서 대화방이 변경됐습니다. 다시 실행하세요.")
+            next_room = db.execute("""
+                SELECT id, title FROM rooms WHERE id <> ?
+                AND id NOT IN (SELECT room_id FROM hidden_rooms)
+                ORDER BY id DESC LIMIT 1
+            """, (old,)).fetchone()
+            if next_room is None:
+                new_id = db.execute("INSERT INTO rooms(title) VALUES ('새 대화')").lastrowid
+                next_room = (new_id, "새 대화")
+            history, last_turn = self._read_room(db, next_room[0])
+            db.execute("UPDATE rooms SET active=0 WHERE id=?", (old,))
+            db.execute("UPDATE rooms SET active=1 WHERE id=?", (next_room[0],))
+            if delete_history:
+                if cache.exists():
+                    db.execute("ATTACH DATABASE ? AS vectors", (str(cache),))
+                    if db.execute("SELECT 1 FROM vectors.sqlite_master "
+                                  "WHERE type='table' AND name='embeddings'").fetchone():
+                        db.execute("DELETE FROM vectors.embeddings WHERE room_id=?", (old,))
+                db.execute("DELETE FROM turns WHERE room_id=?", (old,))
+                db.execute("DELETE FROM rooms WHERE id=?", (old,))
+            else:
+                db.execute("INSERT INTO hidden_rooms(room_id) VALUES (?)", (old,))
+        self.room_id, self.room_title = next_room
+        self._last_turn = last_turn
+        return history
 
     def rename_room(self, title):
         title = validate_title(title)

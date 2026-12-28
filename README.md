@@ -1,19 +1,17 @@
 # Local_AI
 
-LM Studio에서 실행하는 언어 모델과 터미널로 대화하는 Python 코딩 도우미입니다. 한국어로 프로그래밍 질문을 하고, 이전 답변에 대해 다시 물어보거나 길이 제한으로 끊긴 답변을 이어 받을 수 있습니다.
+**v3.0.0** · Windows 데스크톱과 터미널에서 사용하는 한국어 코딩 도우미입니다.
+LM Studio에서 답변을 생성하고 이 컴퓨터의 SQLite에 대화방별 기록을 저장합니다. 긴 대화에서는 최근 문답을 우선 사용하고, 필요할 때 같은 방의 과거 문답을 의미로 검색합니다.
 
-```text
-사용자: Python에서 모듈과 패키지의 차이를 예제로 설명해 줘.
-[컨텍스트 8,192] 이전 대화 3/7쌍 포함 | 입력 5,323/6,016토큰 | 답변 최대 2,741토큰
-```
+![Local_AI의 대화방 목록, 검색 창과 질문 입력 영역](docs/images/v3.0.0.png)
 
-위 예시에서 프로그램은 저장된 대화 7쌍 중 최근 3쌍을 모델에 전달합니다. 나머지 4쌍은 자동 검색이 켜져 있을 때 참고 자료 후보가 됩니다. 입력에 쓰지 않은 공간은 답변 생성에 활용합니다.
+**처음 시작할 때** 아래 순서로 설치하고 Local_AI.pyw를 실행하세요. 기존 사용자는 같은 프로젝트 폴더에서 v2.0 대화방과 검색 캐시를 이어서 사용할 수 있습니다.
 
 ## 버전별 구조도
 
-[v2.0.0 구조도 크게 보기](docs/architecture/v2.0.0.svg) · [v2.0.0 변경 사항과 사용 방법](docs/releases/v2.0.0.md)
+[v3.0.0 GUI 구조도](docs/architecture/v3.0.0.md) · [v3.0.0 변경 사항과 사용 방법](docs/releases/v3.0.0.md)
 
-![Local_AI v2.0.0 대화 처리 구조도](docs/architecture/v2.0.0.svg)
+[v2.0.0 구조도 크게 보기](docs/architecture/v2.0.0.svg) · [v2.0.0 변경 사항과 사용 방법](docs/releases/v2.0.0.md)
 
 ## 빠른 시작
 
@@ -38,7 +36,19 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip check
 ```
 
-### 3. 실행
+### 3. 데스크톱 창 실행
+
+LM Studio 서버를 켠 후 프로젝트 폴더에서 **Local_AI.pyw**를 더블 클릭하세요. Windows에서 파일 연결이 되어 있지 않으면 다음 명령으로 실행할 수 있습니다.
+
+~~~powershell
+.\.venv\Scripts\python.exe Local_AI.pyw
+~~~
+
+Enter로 전송하고 Shift+Enter로 줄을 바꿉니다. 모델을 기다리거나 답변을 받는 중에는 Esc 또는 중지 버튼을 사용하세요. 길이 제한으로 끊긴 답변은 이어쓰기로 연장할 수 있습니다. 창과 터미널은 같은 기록을 사용하므로 하나씩 실행하세요.
+
+**숨기기 / 삭제**에서 목록만 정리하거나 현재 방의 문답과 검색 캐시를 삭제할 수 있습니다. 숨긴 방은 **숨긴 대화방**에서 다시 엽니다. 삭제는 앱에서 되돌릴 수 없으며 이전 JSON과 백업 파일은 별도로 남습니다.
+
+### 터미널로 실행하기 (선택)
 
 ```powershell
 .\.venv\Scripts\python.exe main.py
@@ -98,7 +108,7 @@ LM Studio에서 [EmbeddingGemma 300M](https://lmstudio.ai/models/google/embeddin
 - 초기 로드와 대화 모델 재로드는 각각 질문을 준비할 때와 검색 후에 대화 모델을 새로 불러온 시간입니다. 이미 로드되어 있으면 생략으로 표시합니다.
 - RAG 검색에는 문답 조회, 임베딩 모델 준비, 벡터 계산과 캐시 사용, 유사도 비교가 포함됩니다. 검색이 실패한 경우에는 시도한 시간입니다.
 - 첫 글자까지는 질문을 입력한 직후부터 공백 이외의 첫 답변이 터미널에 출력되기까지입니다. 전체는 같은 시점부터 응답 완료 신호까지입니다. 두 값 모두 준비 시간을 포함하므로 단계별 시간과 더하지 않습니다.
-- 대화 저장 시간은 제외합니다. 측정 결과는 터미널에만 표시합니다. 중간에 연결이 끊긴 요청에는 완료 시간이 표시되지 않습니다.
+- 대화 저장 시간은 제외합니다. GUI에서는 작업 프로세스가 준비된 후부터 측정한 첫 글자 시간과 전체 시간을 표시합니다. 중간에 연결이 끊긴 요청에는 완료 시간이 표시되지 않습니다.
 
 ## 개인 설정
 
@@ -124,7 +134,7 @@ LM Studio에서 [EmbeddingGemma 300M](https://lmstudio.ai/models/google/embeddin
 
 ## 대화가 길어지면
 
-- **저장** — `python main.py`로 실행하면 `conversation_history/chat_history.sqlite3`에 대화를 저장합니다. 기존 JSON 기록은 첫 실행 시 한 번 가져옵니다. [이전과 백업 안내](docs/migration.md)
+- **저장** — 두 실행 방식 모두 `conversation_history/chat_history.sqlite3`에 대화를 저장합니다. 기존 JSON 기록은 첫 실행 시 한 번 가져옵니다. [이전과 백업 안내](docs/migration.md)
 - **입력 선택** — 매 질문마다 모델의 컨텍스트 길이를 확인합니다. 시스템 프롬프트와 현재 질문을 유지한 채, 모델의 대화 템플릿과 토크나이저를 이용해 포함할 수 있는 최근 대화 쌍을 계산합니다. 지수 탐색으로 범위를 좁힌 뒤 이진 탐색으로 경계를 찾습니다.
 - **답변 한도** — 입력을 고를 때 컨텍스트의 25%(최대 2,048토큰)를 답변용으로 확보하고 128토큰을 더 비워 둡니다. 실제 답변 상한은 전체 길이에서 입력량과 128을 뺀 값이며 최대 4,096토큰입니다.
 - **이어쓰기** — 서버가 길이 제한과 정상 스트림 종료를 알리면 부분 답변에 중단 상태를 표시합니다. 마지막 답변에 이 표시가 남아 있으면 재실행 후에도 `more0`을 사용할 수 있습니다. 연결이 끊겨 스트림이 끝나지 않으면 그 요청의 미완성 출력은 저장하지 않습니다.
@@ -135,17 +145,21 @@ LM Studio에서 [EmbeddingGemma 300M](https://lmstudio.ai/models/google/embeddin
 .\.venv\Scripts\python.exe -m unittest -v
 ```
 
-자동 테스트는 임시 폴더와 모의 서버 응답을 사용합니다. LM Studio를 켜지 않아도 토큰 한도, 대화 선택, 재연결, 이어쓰기, 손상된 기록 보호 등을 검사할 수 있습니다. 실제 서버 연결은 프로그램을 실행해 간단한 질문을 보내 확인하세요.
+자동 테스트는 임시 폴더와 모의 서버 응답을 사용합니다. Windows에서는 대화방 이름 입력 컨트롤도 검사합니다. 한글 조합 중의 모양은 새 대화와 이름 변경에서 직접 입력해 확인하세요. LM Studio를 켜지 않아도 토큰 한도, 대화 선택, 재연결, 이어쓰기, 손상된 기록 보호 등을 검사할 수 있습니다. 실제 서버 연결은 프로그램을 실행해 간단한 질문을 보내 확인하세요.
 
 ## 코드 안내
 
 | 파일 | 역할 |
 | --- | --- |
+| [Local_AI.pyw](Local_AI.pyw) | 데스크톱 시작과 가상환경 선택 |
+| [source/desktop.py](source/desktop.py) | 창, 대화방 관리, 스트리밍 표시와 중지 |
+| [source/windows_title.py](source/windows_title.py) | Windows 대화방 이름 입력 |
+| [source/desktop_engine.py](source/desktop_engine.py) | 작업 프로세스와 화면 간 메시지 전달 |
 | [main.py](main.py) | 터미널 입력, 명령어, 대화 흐름과 오류 처리 |
 | [source/context_manager.py](source/context_manager.py) | 토큰 계산, 대화 선택, 답변 한도 계산 |
 | [source/ai_client.py](source/ai_client.py) | 답변 요청 및 스트리밍 처리 |
 | [source/conversation_database.py](source/conversation_database.py) | SQLite 대화 저장과 복원, 이어쓰기 |
-| [source/history_manager.py](source/history_manager.py) | 이전 버전의 JSON 기록 읽기와 검증 |
+| [source/history_manager.py](source/history_manager.py) | 터미널과 GUI의 공통 답변 저장 및 이전 JSON 검증 |
 | [source/migrate_history.py](source/migrate_history.py) | JSON 기록 이전과 백업 |
 | [source/model_manager.py](source/model_manager.py) | 시작 시 모델 로딩 상태 조회 |
 | [source/settings_manager.py](source/settings_manager.py) | 환경 설정과 시스템 프롬프트 로딩 |
@@ -165,6 +179,6 @@ LM Studio에서 [EmbeddingGemma 300M](https://lmstudio.ai/models/google/embeddin
 - 이어쓰기는 모델에 후속 생성을 요청하는 방식이라 문장이 반복될 수 있습니다. 직전 질문과 답변을 함께 보낼 공간이 부족하면 이어쓰기를 중단합니다.
 - 모델이 생성한 설명과 코드는 실행 전에 검토하세요. 이 프로그램은 답변에 포함된 코드를 자동으로 실행하지 않습니다.
 
-## 개발 계획
+## 주요 버전
 
-**v1.0** 터미널 채팅과 대화 관리 → **v1.2** SQLite 대화 저장 → **v1.3** 다중 대화방 → **v2.0** RAG 기반 과거 대화 검색 및 응답 취소 → **v3.0 예정** 데스크톱 GUI
+**v1.0** 터미널 채팅과 대화 관리 → **v1.2** SQLite 대화 저장 → **v1.3** 다중 대화방 → **v2.0** RAG 기반 과거 대화 검색 및 응답 취소 → **v3.0** 데스크톱 GUI

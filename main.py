@@ -10,6 +10,7 @@ import lmstudio as lms
 
 from source import project_paths
 from source.response_timing import ResponseTiming
+from source.history_manager import CONTINUE_PROMPT, store_reply
 from source.conversation_database import ConversationDatabase
 from source.model_manager import get_context_length
 from source.ai_client import ask_ai
@@ -84,7 +85,7 @@ def main(recent_pairs=None, *, timings=False):
                 print("이어 쓸 답변이 없습니다.")
                 continue
 
-            user_input = "직전 답변이 끊긴 지점부터 반복 없이 이어서 작성하세요."
+            user_input = CONTINUE_PROMPT
 
         user_message = {"role": "user", "content": user_input}
 
@@ -112,9 +113,6 @@ def main(recent_pairs=None, *, timings=False):
             print("이전 답변이 입력 한도를 넘습니다. 필요한 부분을 복사해 질문해 주세요.")
             continue
         print("\nAI: ", end="", flush=True)
-
-        # SQLite 저장 실패 시 변경 직전의 대화로 되돌리기 위한 사본입니다.
-        previous_reply = history[-1].copy() if continuing else None
 
         try:
             answer, truncated = ask_ai(
@@ -148,43 +146,15 @@ def main(recent_pairs=None, *, timings=False):
             if timing is not None:
                 print("\n" + timing.summary())
 
-            # 이어쓰기인 경우 기존 답변에 추가
-            if continuing:
-                if answer.strip() == history[-1]["content"].strip():
-                    print("\n[이어쓰기] 직전 답변과 같아서 저장하지 않았습니다.")
-                    print("more0으로 다시 시도하거나 새로운 질문을 입력하세요.")
-                    continue
-
-                history[-1]["content"] += answer
-
-            # 일반 질문인 경우 새로운 대화 추가
-            else:
-                history.append(user_message)
-                history.append({
-                    "role": "assistant",
-                    "content": answer
-                })
-
-            print("\n")
-
-            # 답변 중단 상태 관리
-            if truncated:
-                history[-1]["truncated"] = True
-                print("[길이 제한] 이어 쓰려면 more0을 입력하세요.")
-
-            else:
-                history[-1].pop("truncated", None)
+            print()
             try:
-                database.save_turn(
-                    user_input, answer, truncated, continuing=continuing
-                )
+                store_reply(database, history, user_input, answer, truncated, continuing)
             except (OSError, ValueError, sqlite3.Error) as error:
                 print(f"[저장 오류] {error}")
-                if continuing:
-                    history[-1] = previous_reply
-                else:
-                    del history[-2:]
                 print("이번 답변은 기록에 추가되지 않았습니다.")
+            else:
+                if truncated:
+                    print("[길이 제한] 이어 쓰려면 more0을 입력하세요.")
             continue
         print("이번 대화는 저장하지 않았습니다. 다시 입력해 주세요.\n")
 

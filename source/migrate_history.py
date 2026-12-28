@@ -93,6 +93,9 @@ def migrate(*, apply=False):
 
         # v1.1은 id 순서로 읽습니다. 기존 번호와 마지막 답변을 유지합니다.
         start = 1 if first_id is None else min(first_id, 0) - len(turns)
+        # 1번 방 삭제 후 처음으로 이전하는 JSON도 기존 방에 섞이지 않게 합니다.
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rooms'").fetchone():
+            db.execute("INSERT OR IGNORE INTO rooms(id, title) VALUES (1, '이전 대화')")
         db.executemany(
             "INSERT INTO turns (id, question, answer, truncated) VALUES (?, ?, ?, ?)",
             ((start + i, *turn) for i, turn in enumerate(turns)),

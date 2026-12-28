@@ -22,7 +22,7 @@ def cosine_similarity(query_vector, text_vector):
     return max(-1.0, min(1.0, score))
 
 
-def semantic_search(database, query, settings, *, report=None, skip_recent=0):
+def semantic_search(database, query, settings, *, report=None, skip_recent=0, full_answer=False):
     start = perf_counter()
     query = query.strip()
     if not 1 <= len(query) <= 400:
@@ -58,7 +58,8 @@ def semantic_search(database, query, settings, *, report=None, skip_recent=0):
             if highest_score is None or best_score > highest_score:
                 highest_score = best_score
             if best_score >= minimum_score:
-                results.append((best_score, turn_id, question, best_fragment))
+                # 화면에는 원본 답변을, 토큰 한도가 있는 RAG에는 일치한 조각을 보냅니다.
+                results.append((best_score, turn_id, question, answer if full_answer else best_fragment))
 
     # 문답마다 가장 관련 있는 조각만 남깁니다. 동점이면 최신 문답이 먼저입니다.
     results.sort(key=lambda row: row[0], reverse=True)

@@ -2,6 +2,9 @@ import json
 from . import project_paths
 
 
+CONTINUE_PROMPT = "직전 답변이 끊긴 지점부터 반복 없이 이어서 작성하세요."
+
+
 ## 대화 기록 불러오기
 def load_history():
     """기록이 없으면 빈 목록을 반환하고, 기존 기록의 순서와 내용을 검증합니다."""
@@ -27,3 +30,21 @@ def load_history():
             raise ValueError("메시지 내용이 올바르지 않습니다.")
 
     return history
+
+
+def store_reply(db, history, question, answer, truncated, continuing):
+    """저장에 성공한 문답만 메모리에 반영합니다."""
+    if continuing and (not history or not history[-1].get("truncated")):
+        raise ValueError("이어 쓸 답변이 없습니다.")
+    if continuing and answer.strip() == history[-1]["content"].strip():
+        raise ValueError("직전 답변과 같아 추가하지 않았습니다.")
+    db.save_turn(question, answer, truncated, continuing=continuing)
+    if continuing:
+        history[-1]["content"] += answer
+    else:
+        history.extend([{"role": "user", "content": question},
+                        {"role": "assistant", "content": answer}])
+    if truncated:
+        history[-1]["truncated"] = True
+    else:
+        history[-1].pop("truncated", None)

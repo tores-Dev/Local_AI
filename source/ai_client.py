@@ -3,7 +3,7 @@ import urllib.request
 
 
 ## AI 응답 요청 함수
-def ask_ai(messages, settings, instance_id, response_limit, *, timing=None):
+def ask_ai(messages, settings, instance_id, response_limit, *, timing=None, on_text=None):
     """답변을 실시간으로 표시하고 본문과 길이 제한 여부를 함께 반환합니다."""
     port = settings["server_port"]
     server_url = f"http://127.0.0.1:{port}/v1/chat/completions"
@@ -58,7 +58,10 @@ def ask_ai(messages, settings, instance_id, response_limit, *, timing=None):
 
             content = (choice.get("delta") or {}).get("content")
             if content:
-                print(content, end="", flush=True)
+                if on_text is None:
+                    print(content, end="", flush=True)
+                else:
+                    on_text(content)
                 if timing is not None and timing.first_text is None and content.strip():
                     timing.mark_first_text()
                 answer_parts.append(content)
