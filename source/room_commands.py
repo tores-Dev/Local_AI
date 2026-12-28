@@ -41,7 +41,7 @@ def handle_room_command(text, database, history, settings=None):
             raise ValueError(USAGE[command])
         if command == "help0":
             print(*USAGE.values(), sep="\n")
-            print("more0           중단된 답변 이어쓰기\nexit0           프로그램 종료")
+            print("more0           중단된 답변 이어쓰기\nexit0, exit     프로그램 종료\nCtrl+C          요청 준비, 의미 검색 또는 답변 중지")
         elif command == "semantic0":
             if argument and history:
                 print(f"[의미 검색] {len(history) // 2}쌍 검색 중...", flush=True)
@@ -49,6 +49,9 @@ def handle_room_command(text, database, history, settings=None):
                 if settings is None:
                     settings = load_settings()
                 results = semantic_search(database, argument, settings, report=print)
+            except KeyboardInterrupt:
+                print("\n[중지] 의미 검색을 취소했습니다.")
+                return history
             except ValueError as error:
                 print(f"[의미 검색 오류] {error} 키워드 검색은 search0을 사용하세요.")
                 return history

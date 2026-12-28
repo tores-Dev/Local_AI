@@ -7,7 +7,13 @@ LM Studio에서 실행하는 언어 모델과 터미널로 대화하는 Python �
 [컨텍스트 8,192] 이전 대화 3/7쌍 포함 | 입력 5,323/6,016토큰 | 답변 최대 2,741토큰
 ```
 
-위 예시에서 프로그램은 저장된 대화 7쌍 중 최근 3쌍을 모델에 전달합니다. 나머지 4쌍은 디스크에 남습니다. 입력에 쓰지 않은 공간은 답변 생성에 활용합니다.
+위 예시에서 프로그램은 저장된 대화 7쌍 중 최근 3쌍을 모델에 전달합니다. 나머지 4쌍은 자동 검색이 켜져 있을 때 참고 자료 후보가 됩니다. 입력에 쓰지 않은 공간은 답변 생성에 활용합니다.
+
+## 버전별 구조도
+
+[v2.0.0 구조도 크게 보기](docs/architecture/v2.0.0.svg) · [v2.0.0 변경 사항과 사용 방법](docs/releases/v2.0.0.md)
+
+![Local_AI v2.0.0 대화 처리 구조도](docs/architecture/v2.0.0.svg)
 
 ## 빠른 시작
 
@@ -52,7 +58,10 @@ python -m venv .venv
 | `search0 Python` | 현재 방에서 질문 또는 답변에 검색어가 포함된 최근 문답을 최대 3쌍 표시합니다. 검색 결과는 모델에 보내지 않습니다. |
 | `help0` | 명령어를 확인합니다. |
 | `more0` | 마지막 답변이 길이 제한으로 중단됐을 때 이어서 생성하고 기존 답변 뒤에 붙입니다. |
-| `exit0` | 프로그램을 종료합니다. |
+| `exit0` 또는 `exit` | 한 줄에 단독으로 입력하면 프로그램을 종료합니다. 대소문자를 구분하지 않습니다. |
+| Ctrl+C | 질문 준비, 의미 검색 또는 답변 출력 중에는 해당 요청을 취소하고 입력창으로 돌아옵니다. 입력 대기 중에는 프로그램을 종료합니다. |
+
+취소한 질문과 일부만 출력된 답변은 대화에 저장되지 않습니다. `more0`을 취소하면 이어쓰기 전의 기록이 유지됩니다. 이미 계산된 검색 캐시는 남을 수 있습니다. 모델 로드나 통신 대기 중에는 키 입력 처리가 늦을 수 있으며 서버에서 진행 중인 연산이 바로 끝난다는 보장은 없습니다.
 
 처음 실행하면 기존 대화는 1번 ‘기본 대화’에 유지됩니다. 이전 버전의 DB는 구조를 변경하기 전에 자동으로 백업합니다.
 [대화방과 백업 안내](docs/sqlite.md)를 참고하세요.
@@ -81,6 +90,15 @@ LM Studio에서 [EmbeddingGemma 300M](https://lmstudio.ai/models/google/embeddin
 터미널의 [RAG] 줄에서 참고한 문답 번호와 유사도를 확인할 수 있습니다. 검색에 실패하거나 적합한 자료가 없으면 기존 대화로 답변합니다. 참고 자료는 이번 요청의 사용자 메시지에만 붙이고 저장할 때는 원래 질문과 생성한 답변만 기록합니다. 이어쓰기 명령 `more0`은 자동 검색을 하지 않습니다. 과거 답변에는 오류가 있을 수 있으므로 중요한 정보는 다시 확인하세요.
 
 짧은 대화방에서 시험하려면 `python main.py --recent-pairs 1`로 실행하세요. 일반 질문에 직접 넣을 최근 대화를 최대 1쌍으로 제한합니다. 이전 문답은 여전히 검색할 수 있습니다. 종료하고 `python main.py`로 실행하면 원래 방식으로 돌아옵니다.
+
+### 응답 시간 확인
+
+`python main.py --timings`로 실행하면 응답마다 두 줄의 측정 결과가 나옵니다. 자동 검색을 시험하려면 `python main.py --timings --recent-pairs 1`로 실행합니다. 두 옵션은 이번 실행에만 적용됩니다.
+
+- 초기 로드와 대화 모델 재로드는 각각 질문을 준비할 때와 검색 후에 대화 모델을 새로 불러온 시간입니다. 이미 로드되어 있으면 생략으로 표시합니다.
+- RAG 검색에는 문답 조회, 임베딩 모델 준비, 벡터 계산과 캐시 사용, 유사도 비교가 포함됩니다. 검색이 실패한 경우에는 시도한 시간입니다.
+- 첫 글자까지는 질문을 입력한 직후부터 공백 이외의 첫 답변이 터미널에 출력되기까지입니다. 전체는 같은 시점부터 응답 완료 신호까지입니다. 두 값 모두 준비 시간을 포함하므로 단계별 시간과 더하지 않습니다.
+- 대화 저장 시간은 제외합니다. 측정 결과는 터미널에만 표시합니다. 중간에 연결이 끊긴 요청에는 완료 시간이 표시되지 않습니다.
 
 ## 개인 설정
 
@@ -132,7 +150,13 @@ LM Studio에서 [EmbeddingGemma 300M](https://lmstudio.ai/models/google/embeddin
 | [source/model_manager.py](source/model_manager.py) | 시작 시 모델 로딩 상태 조회 |
 | [source/settings_manager.py](source/settings_manager.py) | 환경 설정과 시스템 프롬프트 로딩 |
 | [source/project_paths.py](source/project_paths.py) | 프로젝트 루트와 파일 경로 관리 |
-| [test_context.py](test_context.py) | 자동 회귀 테스트 |
+| [source/room_commands.py](source/room_commands.py) | 대화방 명령과 수동 검색 |
+| [source/semantic_search.py](source/semantic_search.py) | 문답 분할, 유사도 계산, 기준 점수 필터링 |
+| [source/embedding_client.py](source/embedding_client.py) | 임베딩 모델 조회와 벡터 계산 요청 |
+| [source/embedding_cache.py](source/embedding_cache.py) | 임베딩 저장과 재사용 |
+| [source/retrieval.py](source/retrieval.py) | 과거 문답 검색과 요청별 참고 자료 구성 |
+| [source/response_timing.py](source/response_timing.py) | 단계별 소요 시간과 전체 응답 시간 측정 |
+| [test_context.py](test_context.py) | 컨텍스트 관련 회귀 테스트 |
 
 ## 사용 시 유의사항
 
@@ -143,4 +167,4 @@ LM Studio에서 [EmbeddingGemma 300M](https://lmstudio.ai/models/google/embeddin
 
 ## 개발 계획
 
-**v1.0** 터미널 채팅과 대화 관리 → **v1.2** SQLite 대화 저장 → **v1.3** 다중 대화방 → **v2.0** RAG 기반 과거 대화 검색 → **v3.0** 데스크탑 GUI와 실행 파일 배포
+**v1.0** 터미널 채팅과 대화 관리 → **v1.2** SQLite 대화 저장 → **v1.3** 다중 대화방 → **v2.0** RAG 기반 과거 대화 검색 및 응답 취소 → **v3.0 예정** 데스크톱 GUI

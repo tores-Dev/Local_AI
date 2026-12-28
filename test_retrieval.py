@@ -46,16 +46,38 @@ class RetrievalTests(unittest.TestCase):
     def count(model, messages):
         return sum(len(m["content"]) + 5 for m in messages)
 
-    def run_chat(self, cap=1):
+    def run_chat(self, cap=1, *, timings=False):
         stream = b'data: {"choices":[{"delta":{"content":"done"}}]}\n\ndata: [DONE]\n\n'
         with (patch("builtins.input", side_effect=[self.query, "exit0"]),
               patch("urllib.request.urlopen", return_value=io.BytesIO(stream)) as http,
               redirect_stdout(io.StringIO()) as out):
-            main.main(cap)
+            main.main(cap, timings=timings)
         self.output = out.getvalue()
         http.assert_called_once()
         self.request = json.loads(http.call_args.args[0].data)
         return self.request["messages"]
+
+    def test_timings_after_model_switch_do_not_enter_chat(self):
+        self.simulate_eviction()
+        # 시작, 검색 시작/끝, 재로드 시작/끝, 첫 출력, 종료
+        with patch("source.response_timing.perf_counter", side_effect=[0, 1, 3, 4, 9, 10, 14]):
+            sent = self.run_chat(timings=True)
+        self.assertIn("초기 로드 생략 | RAG 검색 2.000초 | 대화 모델 재로드 5.000초", self.output)
+        self.assertIn("첫 글자까지 10.000초 | 전체 14.000초", self.output)
+        self.assertNotIn("[단계]", str(sent))
+        self.assertNotIn("[응답]", str(self.db.load_history()))
+
+    def test_timings_without_search(self):
+        self.llm.list_loaded.return_value = []
+        with patch("source.response_timing.perf_counter", side_effect=[0, 1, 4, 6, 8]):
+            self.run_chat(None, timings=True)
+        self.assertIn("초기 로드 3.000초 | RAG 검색 생략 | 대화 모델 재로드 생략", self.output)
+        self.assertIn("첫 글자까지 6.000초 | 전체 8.000초", self.output)
+
+    def test_timings_disabled_by_default(self):
+        self.run_chat()
+        self.assertNotIn("[단계]", self.output)
+        self.assertNotIn("[응답]", self.output)
 
     def test_injection_is_request_only_and_never_system(self):
         sent = self.run_chat()

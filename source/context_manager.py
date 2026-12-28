@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+
 import lmstudio as lms
 
 from .retrieval import add_references, find_references
@@ -67,14 +69,16 @@ def select_recent_messages(system_message, history, user_message, input_limit, c
 SAFETY_MARGIN = 128
 
 
-def chat_model(client, identifier, model_key, *, after_search=False):
+def chat_model(client, identifier, model_key, *, after_search=False, timing=None):
     """현재 인스턴스를 찾고, 내려간 경우에만 모델 키로 한 번 로드합니다."""
     for loaded in client.llm.list_loaded():
         if loaded.identifier == identifier:
             return loaded
     if after_search:
         print(f"[RAG] 대화 모델을 다시 로드합니다. {model_key}", flush=True)
-    return client.llm.model(model_key)
+    phase = "대화 모델 재로드" if after_search else "초기 로드"
+    with timing.measure(phase) if timing else nullcontext():
+        return client.llm.model(model_key)
 
 
 def prepare_window(model, system_message, window, user_message):
@@ -99,14 +103,14 @@ def prepare_window(model, system_message, window, user_message):
 
 ## 매 질문마다 현재 모델과 컨텍스트 길이를 다시 확인
 def prepare_request(settings, system_message, history, user_message, *,
-                    database=None, recent_pairs=None):
+                    database=None, recent_pairs=None, timing=None):
     """현재 모델의 한도에 맞춰 전송할 메시지, 인스턴스 ID, 출력 상한을 정합니다."""
     host = f"127.0.0.1:{settings['server_port']}"
     model_name = settings["model_name"]
     window = history if recent_pairs is None else history[-2 * recent_pairs:]
 
     with lms.Client(host) as client:
-        model = chat_model(client, model_name, model_name)
+        model = chat_model(client, model_name, model_name, timing=timing)
         messages, used, input_limit, context_length = prepare_window(
             model, system_message, window, user_message
         )
@@ -122,10 +126,11 @@ def prepare_request(settings, system_message, history, user_message, *,
                 identifier = model.identifier
                 model_key = model.get_info().model_key
                 previous_count = len(messages)
-                matches = find_references(database, settings, messages)
+                with timing.measure("RAG 검색") if timing else nullcontext():
+                    matches = find_references(database, settings, messages)
 
                 # 검색 실패나 빈 결과도 모델 전환을 일으킬 수 있습니다.
-                model = chat_model(client, identifier, model_key, after_search=True)
+                model = chat_model(client, identifier, model_key, after_search=True, timing=timing)
                 messages, used, input_limit, context_length = prepare_window(
                     model, system_message, window, user_message
                 )
