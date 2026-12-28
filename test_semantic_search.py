@@ -14,7 +14,9 @@ from source.room_commands import handle_room_command
 from source.semantic_search import semantic_search
 
 
-SETTINGS = {"server_port": 1234, "timeout_seconds": 5, "model_name": "qwen"}
+# 기존 순위와 캐시 테스트에서는 모든 후보를 비교합니다.
+SETTINGS = {"server_port": 1234, "timeout_seconds": 5, "model_name": "qwen",
+            "semantic_min_score": -1}
 GEMMA = {"type": "embedding", "key": "google/embedding-gemma-300m",
          "loaded_instances": [{"id": "local-gemma"}]}
 

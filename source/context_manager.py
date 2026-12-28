@@ -1,5 +1,7 @@
 import lmstudio as lms
 
+from .retrieval import add_references, find_references
+
 
 ## 모델의 대화 형식을 적용한 뒤 토큰 수 계산
 def count_prompt_tokens(model, messages):
@@ -62,44 +64,89 @@ def select_recent_messages(system_message, history, user_message, input_limit, c
     return selected, used
 
 
+SAFETY_MARGIN = 128
+
+
+def chat_model(client, identifier, model_key, *, after_search=False):
+    """현재 인스턴스를 찾고, 내려간 경우에만 모델 키로 한 번 로드합니다."""
+    for loaded in client.llm.list_loaded():
+        if loaded.identifier == identifier:
+            return loaded
+    if after_search:
+        print(f"[RAG] 대화 모델을 다시 로드합니다. {model_key}", flush=True)
+    return client.llm.model(model_key)
+
+
+def prepare_window(model, system_message, window, user_message):
+    """현재 로드된 모델의 한도와 토크나이저로 최근 문답을 고릅니다."""
+    context_length = model.get_context_length()
+    if type(context_length) is not int or context_length <= 0:
+        raise ValueError("모델의 컨텍스트 길이를 확인하지 못했습니다.")
+
+    reserved_tokens = min(2048, context_length // 4)
+    input_limit = context_length - reserved_tokens - SAFETY_MARGIN
+    if input_limit <= 0 or reserved_tokens <= 0:
+        raise ValueError("컨텍스트가 너무 작습니다. 모델 로딩 설정을 확인해 주세요.")
+
+    def count_tokens(messages):
+        return count_prompt_tokens(model, messages)
+
+    messages, used = select_recent_messages(
+        system_message, window, user_message, input_limit, count_tokens
+    )
+    return messages, used, input_limit, context_length
+
+
 ## 매 질문마다 현재 모델과 컨텍스트 길이를 다시 확인
-def prepare_request(settings, system_message, history, user_message):
+def prepare_request(settings, system_message, history, user_message, *,
+                    database=None, recent_pairs=None):
     """현재 모델의 한도에 맞춰 전송할 메시지, 인스턴스 ID, 출력 상한을 정합니다."""
     host = f"127.0.0.1:{settings['server_port']}"
     model_name = settings["model_name"]
+    window = history if recent_pairs is None else history[-2 * recent_pairs:]
 
     with lms.Client(host) as client:
-        # 같은 ID로 로딩된 모델을 우선 사용하고 없으면 지정된 모델만 로드합니다.
-        for model in client.llm.list_loaded():
-            if model.identifier == model_name:
-                break
-        else:
-            model = client.llm.model(model_name)
-
-        context_length = model.get_context_length()
-        if type(context_length) is not int or context_length <= 0:
-            raise ValueError("모델의 컨텍스트 길이를 확인하지 못했습니다.")
-
-        # 최근 대화를 선택하기 전에 답변 공간을 확보합니다.
-        safety_margin = 128
-        reserved_tokens = min(2048, context_length // 4)
-        input_limit = context_length - reserved_tokens - safety_margin
-
-        if input_limit <= 0 or reserved_tokens <= 0:
-            raise ValueError("컨텍스트가 너무 작습니다. 모델 로딩 설정을 확인해 주세요.")
-
-        def count_tokens(messages):
-            return count_prompt_tokens(model, messages)
-
-        messages, used = select_recent_messages(
-            system_message, history, user_message, input_limit, count_tokens
+        model = chat_model(client, model_name, model_name)
+        messages, used, input_limit, context_length = prepare_window(
+            model, system_message, window, user_message
         )
 
-        # 입력에 쓰지 않은 공간까지 답변에 배정합니다.
-        available_tokens = context_length - used - safety_margin
-        response_limit = min(4096, available_tokens)
+        if database is not None and settings["rag_enabled"]:
+            if len(messages) - 2 == len(history):
+                if history:
+                    print("[RAG] 모든 문답이 이미 포함되어 검색을 생략합니다.")
+            elif used >= input_limit:
+                print("[RAG] 입력 여유가 없어 검색을 생략합니다.")
+            else:
+                # 임베딩 모델이 대화 모델을 대체할 수 있어 검색 전에 식별 정보를 보관합니다.
+                identifier = model.identifier
+                model_key = model.get_info().model_key
+                previous_count = len(messages)
+                matches = find_references(database, settings, messages)
 
-        # 모델 키와 실행 중인 인스턴스의 ID가 다를 수 있습니다.
+                # 검색 실패나 빈 결과도 모델 전환을 일으킬 수 있습니다.
+                model = chat_model(client, identifier, model_key, after_search=True)
+                messages, used, input_limit, context_length = prepare_window(
+                    model, system_message, window, user_message
+                )
+
+                # 한도가 커져 최근 대화에 다시 들어온 문답은 참조에서 제외합니다.
+                if matches and len(messages) > previous_count:
+                    added = messages[1:1 + len(messages) - previous_count]
+                    for question, answer in zip(added[::2], added[1::2]):
+                        text = question["content"] + "\n" + answer["content"]
+                        matches = [
+                            item for item in matches
+                            if not (item[2] == question["content"] and item[3] in text)
+                        ]
+
+                if matches:
+                    messages, used = add_references(
+                        matches, messages, used, input_limit,
+                        lambda items: count_prompt_tokens(model, items)
+                    )
+
+        response_limit = min(4096, context_length - used - SAFETY_MARGIN)
         instance_id = model.identifier
 
     print(

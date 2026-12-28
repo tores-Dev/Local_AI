@@ -41,7 +41,7 @@ class RoomTests(unittest.TestCase):
         output = io.StringIO()
         sent = []
 
-        def prepare(settings, system, history, question):
+        def prepare(settings, system, history, question, **kwargs):
             messages = [system, *[m.copy() for m in history], question]
             sent.append(messages)
             return messages, "test", 100

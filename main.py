@@ -19,7 +19,7 @@ from source.room_commands import handle_room_command, room_label
 
 
 ## 메인 프로그램
-def main():
+def main(recent_pairs=None):
     """질문과 명령을 처리하고 완료되거나 길이 제한에 도달한 답변을 저장합니다."""
     
     try:
@@ -88,7 +88,9 @@ def main():
         # 요청 준비에 실패한 경우 전체 대화를 보내지 않고 다음 입력을 기다립니다.
         try:
             messages, instance_id, response_limit = prepare_request(
-                settings, system_message, history, user_message
+                settings, system_message, history, user_message,
+                database=None if continuing else database,
+                recent_pairs=None if continuing else recent_pairs,
             )
         except (lms.LMStudioError, OSError, ImportError) as error:
             print(f"[모델 연결 오류] {error}")
@@ -176,7 +178,10 @@ def main():
 if __name__ == "__main__":
     try:
         parser = argparse.ArgumentParser(description="Local_AI 코딩 도우미")
-        parser.parse_args()
-        main()
+        parser.add_argument("--recent-pairs", type=int, help="이번 실행에서 일반 질문에 포함할 최근 문답 수의 상한")
+        args = parser.parse_args()
+        if args.recent_pairs is not None and args.recent_pairs < 1:
+            parser.error("--recent-pairs에는 1 이상의 정수를 입력하세요.")
+        main(args.recent_pairs)
     except (KeyboardInterrupt, EOFError):
         print("\n프로그램을 종료합니다.")

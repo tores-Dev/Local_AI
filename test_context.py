@@ -86,7 +86,7 @@ class ProgramTests(unittest.TestCase):
         folder = root / "configuration"
         folder.mkdir()
         settings = dict(server_port=1357, model_name="test-model",
-                        temperature=0.7, timeout_seconds=120)
+                        temperature=0.7, timeout_seconds=120, semantic_min_score=0.365, rag_enabled=False)
         (folder / "default_settings.json").write_text(
             json.dumps(settings), encoding="utf-8"
         )

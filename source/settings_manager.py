@@ -57,6 +57,13 @@ def load_settings():
     if type(timeout) is not int or not 1 <= timeout <= 3600:
         raise ValueError("timeout_seconds는 1~3600 사이의 정수여야 합니다.")
 
+    if type(settings.get("rag_enabled")) is not bool:
+        raise ValueError("rag_enabled는 true 또는 false여야 합니다.")
+
+    minimum_score = settings.get("semantic_min_score")
+    if type(minimum_score) not in (int, float) or not -1 <= minimum_score <= 1:
+        raise ValueError("semantic_min_score는 -1~1 사이의 숫자여야 합니다.")
+
     return settings
 
 

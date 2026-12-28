@@ -8,7 +8,7 @@ from .settings_manager import load_settings
 USAGE = {
     "new0": "new0 [이름]     대화방을 만들고 바로 열기",
     "list0": "list0           대화방 번호, 이름, 대화 수 보기",
-    "semantic0": "semantic0 문장  현재 방에서 의미가 가까운 문답 최대 3쌍 찾기",
+    "semantic0": "semantic0 문장  현재 방에서 유사도 기준을 통과한 문답 최대 3쌍 찾기",
     "open0": "open0 번호      해당 대화방 열기",
     "rename0": "rename0 이름    현재 방 이름 바꾸기",
     "history0": "history0 [개수] 현재 방의 최근 대화 보기 (기본 3쌍, 최대 50쌍)",
@@ -52,8 +52,6 @@ def handle_room_command(text, database, history, settings=None):
             except ValueError as error:
                 print(f"[의미 검색 오류] {error} 키워드 검색은 search0을 사용하세요.")
                 return history
-            if not results:
-                print("이 방에 저장된 대화가 없습니다.")
             for score, turn_id, question, fragment in results:
                 print(f"[문답 {turn_id} | 유사도 {score:.3f}] {question[:80]}")
                 print(fragment.removeprefix(question + "\n"))
