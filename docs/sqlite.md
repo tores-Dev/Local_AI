@@ -40,6 +40,6 @@ JSON에서 나중에 가져온 대화도 1번 방에 들어갑니다. 백업과 
 
 ## 동작 확인
 
-1. `python -m unittest -v test_context test_database test_migration test_rooms`을 실행합니다. 자동 테스트는 임시 폴더와 모의 응답을 사용합니다.
+1. `python -m unittest -v tests.test_context tests.test_database tests.test_migration tests.test_rooms`을 실행합니다. 자동 테스트는 임시 폴더와 모의 응답을 사용합니다.
 2. LM Studio 서버를 켜고 `python main.py`를 실행합니다. 시작 시 표시되는 대화 수를 확인합니다.
 3. 질문 한 개에 대한 답변이 끝나면 `exit0`으로 종료합니다. 다시 실행해 이전 대화 수가 한 쌍 증가했는지 확인합니다.

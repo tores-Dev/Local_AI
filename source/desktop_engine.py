@@ -1,9 +1,8 @@
 """창과 모델 사이의 통신. 작업 프로세스는 대화 기록을 저장하지 않습니다."""
 from contextlib import redirect_stdout
 
-from .history_manager import CONTINUE_PROMPT
 from .ai_client import ask_ai
-from .context_manager import prepare_request
+from .chat_session import prepare_turn
 from .response_timing import ResponseTiming
 from .semantic_search import semantic_search
 from .settings_manager import load_system_prompt
@@ -36,18 +35,11 @@ def run_job(pipe, mode, db, history, question, settings):
                                        for score, n, q, a in matches]))
                 return
 
-            continuing = mode == "continue"
-            if continuing:
-                if not history or not history[-1].get("truncated"):
-                    raise ValueError("이어 쓸 답변이 없습니다.")
-                question = CONTINUE_PROMPT
             timing = ResponseTiming()
-            messages, model, limit = prepare_request(
-                settings, {"role": "system", "content": load_system_prompt()},
-                history, {"role": "user", "content": question},
-                database=None if continuing else db, timing=timing)
-            if continuing and len(messages) < 4:
-                raise ValueError("직전 문답이 컨텍스트에 들어가지 않습니다.")
+            messages, model, limit = prepare_turn(
+                settings, load_system_prompt(), db, history, question,
+                continuing=mode == "continue", timing=timing,
+            )
             pipe.send(("status", "답변을 기다리고 있습니다…"))
             answer, truncated = ask_ai(
                 messages, settings, model, limit, timing=timing,

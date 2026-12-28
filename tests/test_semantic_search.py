@@ -191,7 +191,7 @@ class SemanticTests(unittest.TestCase):
             patch.object(main, "load_settings", return_value=SETTINGS),
             patch.object(main, "get_context_length", return_value=None),
             patch.object(main, "load_system_prompt", return_value="test"),
-            patch.object(main, "prepare_request") as prepare,
+            patch("source.chat_session.prepare_request") as prepare,
             patch.object(main, "ask_ai") as chat,
             patch("builtins.input", side_effect=["semantic0 변경 내역 저장", "exit0"]),
             redirect_stdout(io.StringIO()) as output,

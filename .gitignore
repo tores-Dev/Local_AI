@@ -1,6 +1,10 @@
 # Python cache
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
 # Virtual environment
 .venv/
@@ -15,6 +19,8 @@ venv/
 # AI conversation history
 conversation_history/
 chat_history.json
+*.sqlite3
+*.sqlite3-*
 
 # Log files
 *.log

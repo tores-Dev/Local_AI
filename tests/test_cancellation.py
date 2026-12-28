@@ -30,7 +30,7 @@ class CancellationTests(unittest.TestCase):
         self.enterContext(patch.object(main, "load_system_prompt", return_value="rules"))
         self.enterContext(patch.object(main, "get_context_length", return_value=8192))
         self.prepared = ([{}] * 4, "mock", 128)
-        self.prepare = self.enterContext(patch.object(main, "prepare_request", return_value=self.prepared))
+        self.prepare = self.enterContext(patch("source.chat_session.prepare_request", return_value=self.prepared))
         self.http = self.enterContext(patch("urllib.request.urlopen"))
         self.ready = io.BytesIO(b'data: {"choices":[{"delta":{"content":"done"}}]}\n\ndata: [DONE]\n')
         self.output = self.enterContext(redirect_stdout(io.StringIO()))

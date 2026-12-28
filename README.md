@@ -141,9 +141,13 @@ LM Studio에서 [EmbeddingGemma 300M](https://lmstudio.ai/models/google/embeddin
 
 ## 테스트
 
+프로젝트 루트에서 실행하면 [tests/](tests/) 아래의 테스트를 자동으로 찾습니다.
+
 ```powershell
 .\.venv\Scripts\python.exe -m unittest -v
 ```
+
+특정 기능만 검사하려면 모듈 이름을 붙입니다. 예를 들어 `python -m unittest -v tests.test_chat_session tests.test_desktop`으로 대화 요청과 데스크톱 동작을 검사할 수 있습니다.
 
 자동 테스트는 임시 폴더와 모의 서버 응답을 사용합니다. Windows에서는 대화방 이름 입력 컨트롤도 검사합니다. 한글 조합 중의 모양은 새 대화와 이름 변경에서 직접 입력해 확인하세요. LM Studio를 켜지 않아도 토큰 한도, 대화 선택, 재연결, 이어쓰기, 손상된 기록 보호 등을 검사할 수 있습니다. 실제 서버 연결은 프로그램을 실행해 간단한 질문을 보내 확인하세요.
 
@@ -152,10 +156,13 @@ LM Studio에서 [EmbeddingGemma 300M](https://lmstudio.ai/models/google/embeddin
 | 파일 | 역할 |
 | --- | --- |
 | [Local_AI.pyw](Local_AI.pyw) | 데스크톱 시작과 가상환경 선택 |
-| [source/desktop.py](source/desktop.py) | 창, 대화방 관리, 스트리밍 표시와 중지 |
+| [source/desktop.py](source/desktop.py) | 메인 창, 대화방 상태, 실시간 답변 표시와 중지 |
+| [source/desktop_widgets.py](source/desktop_widgets.py) | 공통 색상과 버튼, 입력창, 대화 표시 영역 |
+| [source/desktop_dialogs.py](source/desktop_dialogs.py) | 대화방 관리, 검색 결과, 개인 설정 팝업 |
 | [source/windows_title.py](source/windows_title.py) | Windows 대화방 이름 입력 |
 | [source/desktop_engine.py](source/desktop_engine.py) | 작업 프로세스와 화면 간 메시지 전달 |
 | [main.py](main.py) | 터미널 입력, 명령어, 대화 흐름과 오류 처리 |
+| [source/chat_session.py](source/chat_session.py) | 터미널과 GUI의 공통 대화방 복원, 질문과 이어쓰기 준비 |
 | [source/context_manager.py](source/context_manager.py) | 토큰 계산, 대화 선택, 답변 한도 계산 |
 | [source/ai_client.py](source/ai_client.py) | 답변 요청 및 스트리밍 처리 |
 | [source/conversation_database.py](source/conversation_database.py) | SQLite 대화 저장과 복원, 이어쓰기 |
@@ -170,7 +177,7 @@ LM Studio에서 [EmbeddingGemma 300M](https://lmstudio.ai/models/google/embeddin
 | [source/embedding_cache.py](source/embedding_cache.py) | 임베딩 저장과 재사용 |
 | [source/retrieval.py](source/retrieval.py) | 과거 문답 검색과 요청별 참고 자료 구성 |
 | [source/response_timing.py](source/response_timing.py) | 단계별 소요 시간과 전체 응답 시간 측정 |
-| [test_context.py](test_context.py) | 컨텍스트 관련 회귀 테스트 |
+| [tests/](tests/) | 기능별 회귀 테스트와 임시 프로젝트 생성 도구 |
 
 ## 사용 시 유의사항
 

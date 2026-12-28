@@ -1,6 +1,7 @@
 """대화방 명령은 AI에 보내지 않고 현재 컴퓨터에서 처리합니다."""
 import sqlite3
 
+from .history_manager import can_continue
 from .semantic_search import semantic_search
 from .settings_manager import load_settings
 
@@ -85,7 +86,7 @@ def handle_room_command(text, database, history, settings=None):
             elif command == "rename0":
                 database.rename_room(argument)
             print(f"{room_label(database)} | {len(history) // 2}쌍")
-            if history and history[-1].get("truncated"):
+            if can_continue(history):
                 print("[길이 제한] 이어 쓰려면 more0을 입력하세요.")
     except (OSError, ValueError, sqlite3.Error) as error:
         print(f"[대화방 오류] {error}")

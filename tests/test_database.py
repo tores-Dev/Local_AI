@@ -81,7 +81,7 @@ class DatabaseTests(unittest.TestCase):
             patch.object(main, "load_settings", return_value={"model_name": "test"}),
             patch.object(main, "load_system_prompt", return_value="테스트"),
             patch.object(main, "get_context_length", return_value=4096),
-            patch.object(main, "prepare_request", return_value=([{}] * 4, "test", 256)),
+            patch("source.chat_session.prepare_request", return_value=([{}] * 4, "test", 256)),
             patch.object(main, "ask_ai", side_effect=answers),
             patch("builtins.input", side_effect=[*prompts, "exit0"]),
             redirect_stdout(output),

@@ -1,61 +1,17 @@
-"""Local_AI 데스크톱 화면. Tk 위젯과 대화 저장은 메인 프로세스에서만 처리합니다."""
+"""Local_AI 메인 창과 작업 프로세스 관리. 기록은 메인 프로세스에서만 저장합니다."""
+
 import multiprocessing
-import sys
 import tkinter as tk
 from tkinter import messagebox
 
-from . import project_paths
-from .conversation_database import ConversationDatabase
+from . import desktop_dialogs as dialogs
+from .chat_session import open_session
 from .desktop_engine import run_job
-from .history_manager import store_reply
-from .migrate_history import import_on_startup
-from .settings_manager import load_settings, save_preferences
-
-BG, SIDE, PANEL, LINE = "#121820", "#0c1119", "#1d2835", "#304052"
-INK, MUTED, MINT, RED = "#edf3fa", "#a4b5c9", "#68e1c1", "#ff9997"
-FONT = "Malgun Gothic"
-
-
-def label(parent, text, size=10, color=INK, bold=False, **options):
-    return tk.Label(parent, text=text, bg=parent["bg"], fg=color, bd=0,
-                    font=(FONT, size, "bold" if bold else "normal"), **options)
-
-
-def button(parent, text, action, accent=False):
-    return tk.Button(parent, text=text, command=action, cursor="hand2",
-                     font=(FONT, 10, "bold"), bd=0, relief="flat",
-                     padx=13, pady=7, highlightthickness=0, disabledforeground="#738497",
-                     bg=MINT if accent else PANEL, fg=SIDE if accent else INK,
-                     activebackground="#9cf6de" if accent else LINE,
-                     activeforeground=SIDE if accent else INK)
-
-
-def entry(parent):
-    return tk.Entry(parent, bg=PANEL, fg=INK, insertbackground=INK, relief="flat",
-                    font=(FONT, 11), highlightthickness=1, highlightbackground=LINE,
-                    highlightcolor=MINT)
-
-
-def reader(parent):
-    bar = tk.Scrollbar(parent, bd=0, width=12)
-    bar.pack(side="right", fill="y")
-    view = tk.Text(parent, bg=BG, fg=INK, wrap="word", width=1, height=1,
-                   font=(FONT, 11), relief="flat", highlightthickness=0, padx=18, pady=12, spacing2=4,
-                   selectbackground="#356585", yscrollcommand=bar.set, state="disabled")
-    bar.config(command=view.yview)
-    view.pack(fill="both", expand=True)
-    for tag, color in (("user", MUTED), ("assistant", MINT), ("note", RED)):
-        view.tag_configure(tag, foreground=color, font=(FONT, 10, "bold"),
-                           spacing1=14, spacing3=5)
-    view.tag_configure("code", background=SIDE, foreground="#d0e4ff",
-                       font=("Consolas", 11), lmargin1=10, lmargin2=10)
-    return view
-
-
-def write(view, text, tag=None):
-    view.config(state="normal")
-    view.insert("end", text, (tag,) if tag else ())
-    view.config(state="disabled")
+from .desktop_widgets import (
+    BG, FONT, INK, LINE, MINT, MUTED, PANEL, RED, SIDE, button, entry, label, reader, write,
+)
+from .history_manager import can_continue, store_reply
+from .settings_manager import load_settings
 
 
 class Desktop:
@@ -64,9 +20,7 @@ class Desktop:
         self.job = None
         self.drafts = {}
         self.settings = load_settings()
-        import_on_startup()
-        self.db = ConversationDatabase(project_paths.HISTORY_PATH.with_suffix(".sqlite3"))
-        self.history = self.db.load_history()
+        self.db, self.history = open_session()
         root.title("Local_AI   ·   코딩 도우미")
         root.geometry(f"{min(1120, root.winfo_screenwidth()-50)}x"
                       f"{min(760, root.winfo_screenheight()-100)}")
@@ -75,7 +29,17 @@ class Desktop:
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<Escape>", lambda event: self.cancel())
 
-        sidebar = tk.Frame(root, bg=SIDE, width=222)
+        self.build_sidebar()
+        main = tk.Frame(root, bg=BG)
+        main.pack(fill="both", expand=True, padx=19, pady=13)
+        self.build_header(main)
+        self.build_composer(main)
+        self.build_conversation(main)
+        self.refresh()
+        self.input.focus_set()
+
+    def build_sidebar(self):
+        sidebar = tk.Frame(self.root, bg=SIDE, width=222)
         sidebar.pack(side="left", fill="y")
         sidebar.pack_propagate(False)
         label(sidebar, "</>   Local_AI", 16, MINT, True).pack(anchor="w", padx=18, pady=22)
@@ -92,8 +56,7 @@ class Desktop:
         self.rooms.pack(fill="both", expand=True, padx=12)
         self.rooms.bind("<<ListboxSelect>>", self.switch)
 
-        main = tk.Frame(root, bg=BG)
-        main.pack(fill="both", expand=True, padx=19, pady=13)
+    def build_header(self, main):
         header = tk.Frame(main, bg=BG)
         header.pack(fill="x", pady=(0, 12))
         self.remove = button(header, "숨기기 / 삭제", self.manage_room)
@@ -116,6 +79,7 @@ class Desktop:
         self.query.pack(fill="x", expand=True, ipady=4)
         self.query.bind("<Return>", lambda event: self.start("keyword"))
 
+    def build_composer(self, main):
         footer = tk.Frame(main, bg=BG)
         footer.pack(side="bottom", fill="x", pady=(6, 0))
         label(footer, "Enter 전송   ·   Shift+Enter 줄바꿈   ·   Esc 중지", 9, MUTED).pack(side="left")
@@ -134,6 +98,8 @@ class Desktop:
         self.input.bind("<Return>", self.enter)
         self.status = label(main, "", 9, MUTED, anchor="w")
         self.status.pack(side="bottom", fill="x", pady=7)
+
+    def build_conversation(self, main):
         body = tk.Frame(main, bg=BG)
         body.pack(fill="both", expand=True, pady=(10, 0))
         self.view = reader(body)
@@ -141,8 +107,6 @@ class Desktop:
         label(self.welcome, "어떤 코드를 함께 살펴볼까요?", 16, INK, True).pack(pady=12)
         for text in ("파이썬 이진 탐색을 예제로 설명해 주세요.", "이 코드에서 오류를 찾아 주세요.\n"):
             button(self.welcome, text.strip(), lambda t=text: self.suggest(t)).pack(fill="x", pady=3)
-        self.refresh()
-        self.input.focus_set()
 
     def suggest(self, text):
         if not self.input.get("1.0", "end-1c").strip():
@@ -192,8 +156,7 @@ class Desktop:
                        self.query, self.meaning, self.keyword, self.hidden, self.remove):
             widget.config(state=state)
         self.copy.config(state=state if self.history else "disabled")
-        can_continue = self.history and self.history[-1].get("truncated")
-        self.more.config(state=state if can_continue else "disabled")
+        self.more.config(state=state if can_continue(self.history) else "disabled")
         self.send.config(text="중지" if busy else "전송", bg=RED if busy else MINT)
 
     def switch(self, event):
@@ -216,134 +179,49 @@ class Desktop:
         self.refresh()
         self.input.focus_set()
 
-    def popup(self, title):
-        window = tk.Toplevel(self.root, bg=BG)
-        window.withdraw()
-        window.title(title)
-        window.transient(self.root)
-        window.bind("<Escape>", lambda event: window.destroy())
-        return window
-
-    def present(self, window, *, size=None, focus=None):
-        # 창을 보이기 전에 실제 배치 크기와 부모 창의 화면 좌표를 계산합니다.
-        window.update_idletasks()
-        width, height = size or (window.winfo_reqwidth(), window.winfo_reqheight())
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - width) // 2
-        y = self.root.winfo_rooty() + (self.root.winfo_height() - height) // 2
-        window.geometry(f"{width}x{height}+{x}+{y}")
-        window.deiconify()
-        window.wait_visibility()
-        window.grab_set()
-        (focus or window).focus_set()
-
     def new_room(self, rename=False):
-        window = self.popup("이름 변경" if rename else "새 대화")
-        label(window, "대화방 이름", 11, INK, True).pack(anchor="w", padx=20, pady=(18, 8))
+        def save_title(name):
+            if rename:
+                self.db.rename_room(name)
+                self.refresh()
+            else:
+                self.open_room(new_title=name)
 
-        def accept(event=None):
-            name = read_name().strip()
-            try:
-                if rename:
-                    self.db.rename_room(name)
-                    self.refresh()
-                else:
-                    self.open_room(new_title=name)
-            except ValueError as error:
-                error_label.config(text=str(error), fg=RED)
-                return "break"
-            window.destroy()
-            self.input.focus_set()
-            return "break"
-
-        title = self.db.room_title if rename else ""
-        field = None
-        if sys.platform == "win32":
-            try:
-                from .windows_title import TitleField
-                field = TitleField(window, title, accept)
-                read_name = field.value
-            except (ImportError, AttributeError, OSError, tk.TclError):
-                # Windows 구성 요소를 사용할 수 없는 환경에서도 이름 편집을 허용합니다.
-                pass
-        if field is None:
-            field = entry(window)
-            field.config(width=32)
-            field.insert(0, title)
-            field.selection_range(0, "end")
-            field.bind("<Return>", accept)
-            read_name = field.get
-        field.pack(fill="x", padx=20, ipady=4)
-        error_label = label(window, "1~80자", 9, MUTED, wraplength=310, justify="left")
-        error_label.pack(anchor="w", padx=20, pady=6)
-        button(window, "저장" if rename else "만들기", accept, True).pack(
-            side="right", padx=(6, 20), pady=(0, 16))
-        button(window, "취소", window.destroy).pack(side="right", pady=(0, 16))
-        self.present(window, focus=field)
+        dialogs.edit_title(
+            self.root, save_title, current_title=self.db.room_title if rename else None,
+            return_focus=self.input,
+        )
 
     def manage_room(self):
-        window = self.popup("대화방 관리")
-        label(window, self.db.room_title, 13, INK, True, wraplength=340).pack(
-            anchor="w", padx=22, pady=(18, 4))
-        label(window, f"대화 {len(self.history)//2}쌍", 10, MUTED).pack(anchor="w", padx=22)
+        dialogs.manage_room(
+            self.root, self.db.room_title, len(self.history) // 2, self.remove_room,
+        )
 
-        def remove(permanent):
-            if permanent and not messagebox.askyesno(
-                    "대화방 삭제 확인",
-                    f"‘{self.db.room_title}’의 문답 {len(self.history)//2}쌍과 검색 캐시를 "
-                    "삭제할까요?\n이 작업은 되돌릴 수 없습니다.\n기존 JSON과 백업 파일은 남습니다.",
-                    default=messagebox.NO, icon="warning", parent=window):
-                return
-            old = self.db.room_id
-            try:
-                history = self.db.remove_current_room(delete_history=permanent)
-            except Exception as error:
-                messagebox.showerror("대화방 관리", str(error), parent=window)
-                return
-            if permanent:
-                self.drafts.pop(old, None)
-            else:
-                self.drafts[old] = self.input.get("1.0", "end-1c")
-            window.destroy()
-            self.display_room(history)
-            self.status.config(text="대화방과 기록을 삭제했습니다." if permanent else
-                               "목록에서 숨겼습니다. ‘숨긴 대화방’에서 복원할 수 있습니다.")
-
-        button(window, "목록에서만 숨기기", lambda: remove(False), True).pack(
-            fill="x", padx=22, pady=(18, 4))
-        label(window, "기록을 보관하고 나중에 다시 열 수 있습니다.", 10, MUTED).pack(padx=22)
-        danger = button(window, "대화방과 기록 삭제", lambda: remove(True))
-        danger.config(fg=RED)
-        danger.pack(fill="x", padx=22, pady=(18, 4))
-        label(window, "이 방의 문답과 임베딩 캐시를 삭제합니다.", 10, MUTED).pack(padx=22)
-        button(window, "취소", window.destroy).pack(anchor="e", padx=22, pady=16)
-        self.present(window)
+    def remove_room(self, permanent):
+        old_room = self.db.room_id
+        history = self.db.remove_current_room(delete_history=permanent)
+        if permanent:
+            self.drafts.pop(old_room, None)
+            message = "대화방과 기록을 삭제했습니다."
+        else:
+            self.drafts[old_room] = self.input.get("1.0", "end-1c")
+            message = "목록에서 숨겼습니다. ‘숨긴 대화방’에서 복원할 수 있습니다."
+        self.display_room(history)
+        self.status.config(text=message)
 
     def show_hidden(self):
-        rooms = self.db.list_rooms(hidden=True)
-        window = self.popup("숨긴 대화방")
-        label(window, "복원할 대화방을 선택하세요." if rooms else "숨긴 대화방이 없습니다.",
-              11, INK, True).pack(anchor="w", padx=18, pady=14)
-        if rooms:
-            choices = tk.Listbox(window, bg=PANEL, fg=INK, font=(FONT, 11),
-                                 selectbackground=LINE, selectforeground=MINT,
-                                 exportselection=False, width=36, height=min(10, len(rooms)))
-            choices.pack(padx=18, fill="both", expand=True)
-            for number, title, count in rooms:
-                choices.insert("end", f"{number}   {title}   ·   {count}쌍")
-            choices.selection_set(0)
+        dialogs.show_hidden(
+            self.root, self.db.list_rooms(hidden=True),
+            lambda number: self.open_room(room_id=number), return_focus=self.input,
+        )
 
-            def restore(event=None):
-                selected = choices.curselection()
-                if selected:
-                    self.open_room(room_id=rooms[selected[0]][0])
-                    window.destroy()
-                    self.input.focus_set()
+    def configure(self):
+        def apply_settings(settings):
+            self.settings = settings
+            self.refresh()
+            self.status.config(text="저장했습니다. 다음 요청부터 적용됩니다.", fg=MINT)
 
-            choices.bind("<Double-Button-1>", restore)
-            choices.bind("<Return>", restore)
-            button(window, "복원하고 열기", restore, True).pack(side="right", padx=18, pady=14)
-        button(window, "닫기", window.destroy).pack(side="left", padx=18, pady=14)
-        self.present(window)
+        dialogs.edit_preferences(self.root, self.settings, apply_settings)
 
     def copy_reply(self):
         self.root.clipboard_clear()
@@ -419,16 +297,7 @@ class Desktop:
                         self.view.see("end")
                     self.status.config(text="답변 생성 중…")
                 elif kind == "done":
-                    answer, truncated, timing = data
-                    store_reply(self.db, self.history, self.question, answer, truncated,
-                                self.mode == "continue")
-                    if self.mode == "chat":
-                        self.input.config(state="normal")
-                        self.input.delete("1.0", "end")
-                        self.input.edit_reset()
-                    self.finish()
-                    self.refresh()
-                    self.status.config(text=self.references + timing.splitlines()[-1])
+                    self.complete_answer(*data)
                     return
                 elif kind == "results":
                     self.finish()
@@ -444,6 +313,20 @@ class Desktop:
             self.show_error(error)
             return
         self.root.after(30, self.poll, process)
+
+    def complete_answer(self, answer, truncated, timing):
+        """저장이 끝난 뒤에만 새 질문의 초안을 지웁니다."""
+        store_reply(
+            self.db, self.history, self.question, answer, truncated,
+            continuing=self.mode == "continue",
+        )
+        if self.mode == "chat":
+            self.input.config(state="normal")
+            self.input.delete("1.0", "end")
+            self.input.edit_reset()
+        self.finish()
+        self.refresh()
+        self.status.config(text=self.references + timing.splitlines()[-1])
 
     def finish(self, stop=False):
         process, self.job = self.job, None
@@ -471,47 +354,4 @@ class Desktop:
                              parent=self.root)
 
     def results(self, rows):
-        window = self.popup(f"{self.db.room_title}  ·  검색 결과")
-        label(window, self.question, 13, INK, True).pack(anchor="w", padx=18, pady=12)
-        view = reader(window)
-        if not rows:
-            write(view, "이 방에 일치하는 대화가 없습니다.", "user")
-        for info, question, answer in rows:
-            write(view, info + "\n", "assistant")
-            write(view, question + "\n", "user")
-            write(view, answer + "\n")
-
-        self.present(window, size=(640, 450))
-
-    def configure(self):
-        window = self.popup("모델 및 검색 설정")
-        fields = {}
-        for key, caption, cast in (("model_name", "LM Studio 모델 ID", str),
-                                   ("server_port", "서버 포트", int),
-                                   ("temperature", "Temperature  (0 ~ 2)", float),
-                                   ("timeout_seconds", "응답 대기 제한 (초)", int),
-                                   ("semantic_min_score", "검색 유사도 기준  (-1 ~ 1)", float)):
-            label(window, caption, color=MUTED).pack(anchor="w", padx=22, pady=(10, 3))
-            field = entry(window)
-            field.config(width=35)
-            field.insert(0, str(self.settings[key]))
-            field.pack(padx=22, ipady=4)
-            fields[key] = field, cast
-        enabled = tk.BooleanVar(window, self.settings["rag_enabled"])
-        tk.Checkbutton(window, text="이전 대화 자동 검색 (RAG)", variable=enabled,
-                       bg=BG, fg=INK, selectcolor=PANEL, activebackground=BG,
-                       activeforeground=MINT, font=(FONT, 10)).pack(anchor="w", padx=18, pady=12)
-
-        def save():
-            try:
-                changes = {key: cast(field.get().strip()) for key, (field, cast) in fields.items()}
-                self.settings = save_preferences(dict(changes, rag_enabled=enabled.get()))
-            except (ValueError, OSError) as error:
-                messagebox.showerror("설정 오류", str(error), parent=window)
-                return
-            window.destroy()
-            self.refresh()
-            self.status.config(text="저장했습니다. 다음 요청부터 적용됩니다.", fg=MINT)
-
-        button(window, "개인 설정 저장", save, True).pack(fill="x", padx=22, pady=(0, 18))
-        self.present(window)
+        dialogs.show_results(self.root, self.db.room_title, self.question, rows)

@@ -1,23 +1,20 @@
 """화면과 서버 없이 실행하는 GUI의 스트리밍 및 저장 테스트."""
 import io
-import json
 import sys
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from source import desktop_engine as engine, settings_manager as settings
 from source.history_manager import store_reply
 from source.conversation_database import ConversationDatabase
+from tests.temporary_project import temporary_project
 
 
 class DesktopTests(unittest.TestCase):
     def setUp(self):
-        folder = TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name)
-        self.db = ConversationDatabase(self.path / "chat.sqlite3")
+        root = self.enterContext(temporary_project())
+        self.preferences = root / "configuration" / "user_settings.json"
+        self.db = ConversationDatabase(root / "chat_history.sqlite3")
         self.history = self.db.load_history()
         self.settings = settings.load_settings()
 
@@ -27,7 +24,7 @@ class DesktopTests(unittest.TestCase):
         pipe.send.side_effect = events.append
         response = io.BytesIO(('data: {"choices":[{"delta":{"content":"답변"}}]}\n'
                                + end).encode())
-        with patch.object(engine, "prepare_request", return_value=([], "model", 40)), \
+        with patch("source.chat_session.prepare_request", return_value=([], "model", 40)), \
                 patch("urllib.request.urlopen", return_value=response):
             engine.run_job(pipe, "chat", self.db, self.history, "질문", self.settings)
         self.assertIn(("text", "답변"), events)
@@ -55,19 +52,14 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.history, self.db.load_history())
 
     def test_settings_checked_before_replacement(self):
-        folder = self.path / "configuration"
-        folder.mkdir()
-        (folder / "default_settings.json").write_text(json.dumps(self.settings), encoding="utf-8")
-        path = folder / "user_settings.json"
-        path.write_text('{"timeout_seconds":400}', encoding="utf-8")
-        with patch.object(settings.project_paths, "BASE_DIRECTORY", self.path):
-            settings.save_preferences({"temperature": 0.31})
-            previous = path.read_bytes()
-            with self.assertRaises(ValueError):
-                settings.save_preferences({"server_port": 0})
-            self.assertEqual(path.read_bytes(), previous)
-            self.assertEqual(settings.load_settings()["timeout_seconds"], 400)
-            self.assertEqual(settings.load_settings()["temperature"], 0.31)
+        self.preferences.write_text('{"timeout_seconds":400}', encoding="utf-8")
+        settings.save_preferences({"temperature": 0.31})
+        previous = self.preferences.read_bytes()
+        with self.assertRaises(ValueError):
+            settings.save_preferences({"server_port": 0})
+        self.assertEqual(self.preferences.read_bytes(), previous)
+        self.assertEqual(settings.load_settings()["timeout_seconds"], 400)
+        self.assertEqual(settings.load_settings()["temperature"], 0.31)
 
     def test_invalid_continue_does_not_write(self):
         with self.assertRaises(ValueError):

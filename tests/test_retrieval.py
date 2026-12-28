@@ -1,29 +1,21 @@
 """실제 서버와 개인 기록 없이 자동 검색과 전송 내용을 검사합니다."""
 import io
 import json
-import tempfile
 import unittest
 from contextlib import redirect_stdout
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import main
-from source import context_manager, project_paths, semantic_search
+from source import context_manager, semantic_search
+from source.conversation_database import ConversationDatabase
+from tests.temporary_project import temporary_project
 
 
 class RetrievalTests(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        root = Path(folder.name)
-        config = root / "configuration"
-        config.mkdir()
-        defaults = project_paths.BASE_DIRECTORY / "configuration" / "default_settings.json"
-        (config / defaults.name).write_bytes(defaults.read_bytes())
-        self.preferences = config / "user_settings.json"
-        self.enterContext(patch.multiple(project_paths, BASE_DIRECTORY=root,
-                                         HISTORY_PATH=root / "chat_history.json"))
-        self.db = main.ConversationDatabase(root / "chat_history.sqlite3")
+        root = self.enterContext(temporary_project())
+        self.preferences = root / "configuration" / "user_settings.json"
+        self.db = ConversationDatabase(root / "chat_history.sqlite3")
         self.db.load_history()
         self.db.save_turn("개발 프로젝트 이름", "Alpha_Project", False)
         self.db.save_turn("최근 질문", "최근 답변", False)

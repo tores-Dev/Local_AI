@@ -1,29 +1,21 @@
 """이전 검색 점수와 경계값으로 의미 검색 필터를 검사합니다."""
 import io
 import json
-import tempfile
 import unittest
 from contextlib import redirect_stdout
-from pathlib import Path
 from unittest.mock import patch
 
-from source import project_paths, semantic_search
+from source import semantic_search
 from source.conversation_database import ConversationDatabase
 from source.room_commands import handle_room_command
 from source.settings_manager import load_settings
+from tests.temporary_project import temporary_project
 
 
 class RelevanceTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        root = Path(temp.name)
-        folder = root / "configuration"
-        folder.mkdir()
-        defaults = project_paths.BASE_DIRECTORY / "configuration" / "default_settings.json"
-        (folder / defaults.name).write_bytes(defaults.read_bytes())
-        self.preferences = folder / "user_settings.json"
-        self.enterContext(patch.object(project_paths, "BASE_DIRECTORY", root))
+        root = self.enterContext(temporary_project())
+        self.preferences = root / "configuration" / "user_settings.json"
         self.settings = load_settings()
         self.db = ConversationDatabase(root / "history.sqlite3")
         self.db.load_history()

@@ -11,6 +11,7 @@ from urllib.error import URLError
 
 import main
 from source import context_manager, project_paths
+from source.conversation_database import ConversationDatabase
 
 
 SYSTEM = {"role": "system", "content": "한국어로 답하세요."}
@@ -102,7 +103,7 @@ class ProgramTests(unittest.TestCase):
         self.addCleanup(paths.stop)
         self.original = make_history(8)
         project_paths.HISTORY_PATH.write_text(json.dumps(self.original), encoding="utf-8")
-        self.database = main.ConversationDatabase(project_paths.HISTORY_PATH.with_suffix(".sqlite3"))
+        self.database = ConversationDatabase(project_paths.HISTORY_PATH.with_suffix(".sqlite3"))
 
     def run_chat(self, streams, lengths, offline_first=False, prompts=None):
         # 실제 SDK의 Chat 변환을 사용하되 서버 응답은 제어합니다.
